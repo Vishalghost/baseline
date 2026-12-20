@@ -1,0 +1,12 @@
+node_modules
+dist
+.env*
+amplify_outputs.json
+.amplify/
+coverage
+playwright-report
+test-results
+blob-report
+*.tsbuildinfo
+.DS_Store
+.secrets/

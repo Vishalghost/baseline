@@ -1,0 +1,12 @@
+﻿# Amplify skill install
+
+Date: 2026-12-20T16:56:44.3860538+05:30
+
+$ aws --version
+aws-cli/2.44.5 Python/3.14.10 Windows/11 exe/AMD64
+
+$ aws agent-toolkit add-skill --skill-name aws-amplify
+  Installed aws-amplify (v3) to Universal (Codex, Devin, Gemini CLI, OpenCode, Windsurf) � C:\Users\visha/.agents\skills.
+  Installed aws-amplify (v3) to Claude Code � C:\Users\visha/.claude/skills.
+  Installed aws-amplify (v3) to Kiro � C:\Users\visha/.kiro/skills.
+
