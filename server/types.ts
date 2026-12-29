@@ -195,9 +195,21 @@ export interface Store {
   listInspections(tenancyId: string): Promise<InspectionRow[]>;
   getInspection(id: string): Promise<InspectionRow | null>;
   createInspection(tenancyId: string, kind: InspectionKind, recorderId: string): Promise<InspectionRow>;
-  /** Adds p_count to requested_frames if the inspection is open and the total stays within max. Null otherwise. */
-  reserveFrames(inspectionId: string, count: number, max: number): Promise<number | null>;
-  sealInspection(id: string, input: { rooms: string[]; frameCount: number; at: string }): Promise<InspectionRow | null>;
+  /**
+   * Reserves URLs for `rows` on an open inspection (at most `max` in total) and inserts the rows, in one atomic
+   * call: it waits for a seal in progress and then refuses. Returns the new total, or null (nothing inserted) when
+   * the inspection is sealed, missing or over budget.
+   */
+  registerFrames(inspectionId: string, rows: NewFrame[], max: number): Promise<number | null>;
+  /**
+   * Seals atomically: locks the inspection, refuses if it is already sealed or a kept id is not one of its frames,
+   * removes every other frame row (late ones included), sets captured_at, frame_count and rooms. Returns the sealed
+   * row and the s3 keys of the removed rows (delete those objects only after this returns), or null.
+   */
+  sealInspection(
+    id: string,
+    input: { rooms: string[]; keepIds: string[]; at: string },
+  ): Promise<{ inspection: InspectionRow; removedKeys: string[] } | null>;
 
   insertFrames(rows: NewFrame[]): Promise<void>;
   getFrame(id: string): Promise<FrameRow | null>;

@@ -12,11 +12,12 @@
   Re-running is safe: users that exist are kept, and seed.sql inserts nothing twice.
 
 .PARAMETER StackDir
-  Folder holding amplify.local.json and seed.sql. Defaults to the repo root.
+  Folder holding amplify.local.json. Defaults to the repo root. seed.sql is always read from the repo root.
 #>
 param(
   [string]$StackDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
+$seedFile = (Resolve-Path (Join-Path $PSScriptRoot '..\..\seed.sql')).Path
 $ErrorActionPreference = 'Stop'
 Set-Location $StackDir
 if (-not (Test-Path 'amplify.local.json')) { throw "No amplify.local.json in $StackDir. Run 'aws amplifygen3 local run' there first." }
@@ -43,4 +44,4 @@ foreach ($u in $users) {
   $password | aws amplifygen3 local backend user create --email $u.Email --name $u.Name --email-verified 2>&1 |
     ForEach-Object { Write-Host "  $($u.Email): $_" }
 }
-aws amplifygen3 local backend seed
+aws amplifygen3 local backend seed --file $seedFile

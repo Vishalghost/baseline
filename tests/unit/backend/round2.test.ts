@@ -141,7 +141,7 @@ try { $r = Confirm-Replace 'thing' @('s3api','get-thing') '${absent}'; "RESULT:$
       const out = ps(harness(`$global:LASTEXITCODE = 254; '${err}'`, 'NoSuchCORSConfiguration'));
       expect(out).toMatch(/^THROW:Could not read the existing thing/);
     }
-  });
+  }, 20_000); // three PowerShell starts in a row; the 5 s default is too tight when the whole suite runs
 
   it('an existing setting is printed and, in a dry run, only announced', () => {
     const out = ps(harness("$global:LASTEXITCODE = 0; '{ \"CORSRules\": [] }'", 'NoSuchCORSConfiguration'));

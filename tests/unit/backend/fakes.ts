@@ -81,19 +81,34 @@ export class MemoryStore implements Store {
   async createInspection(tenancyId: string, kind: InspectionRow['kind'], recorderId: string) {
     return this.newInspection(tenancyId, kind, recorderId);
   }
-  async reserveFrames(inspectionId: string, count: number, max: number) {
+  /** Mirrors register_frames: no await, so a seal cannot run between the reserve and the insert. */
+  async registerFrames(inspectionId: string, rows: Parameters<Store['registerFrames']>[1], max: number) {
     const i = this.inspections.find((x) => x.id === inspectionId);
-    if (!i || i.captured_at || i.requested_frames + count > max) return null;
-    i.requested_frames += count;
+    if (!i || i.captured_at || i.requested_frames + rows.length > max) return null;
+    i.requested_frames += rows.length;
+    for (const r of rows) this.frames.push({ ...r, attached_at: null, created_at: this.stamp() });
     return i.requested_frames;
   }
-  async sealInspection(id: string, input: { rooms: string[]; frameCount: number; at: string }) {
+  /** Mirrors seal_inspection: one synchronous step, keeps exactly keepIds, returns the removed keys. */
+  async sealInspection(id: string, input: { rooms: string[]; keepIds: string[]; at: string }) {
     const i = this.inspections.find((x) => x.id === id);
     if (!i || i.captured_at) return null;
-    Object.assign(i, { captured_at: input.at, frame_count: input.frameCount, rooms: input.rooms });
-    return i;
+    const mine = this.frames.filter((f) => f.inspection_id === id);
+    const keep = new Set(input.keepIds);
+    if (keep.size < 1 || mine.filter((f) => keep.has(f.id)).length !== keep.size) return null;
+    const removed = mine.filter((f) => !keep.has(f.id));
+    this.frames = this.frames.filter((f) => !removed.includes(f));
+    Object.assign(i, { captured_at: input.at, frame_count: keep.size, rooms: input.rooms });
+    return { inspection: i, removedKeys: removed.map((f) => f.s3_key) };
+  }
+  /** Mirrors the frames_locked_after_seal trigger. */
+  private assertOpen(inspectionId: string | null) {
+    if (inspectionId && this.inspections.find((x) => x.id === inspectionId)?.captured_at) {
+      throw new Error('This inspection is sealed, so its frames can no longer change.');
+    }
   }
   async insertFrames(rows: Parameters<Store['insertFrames']>[0]) {
+    for (const r of rows) this.assertOpen(r.inspection_id);
     for (const r of rows) this.frames.push({ ...r, attached_at: null, created_at: this.stamp() });
   }
   async getFrame(id: string) {
@@ -103,6 +118,7 @@ export class MemoryStore implements Store {
     return this.frames.filter((f) => f.inspection_id === inspectionId);
   }
   async deleteFrames(idsToDelete: string[]) {
+    for (const f of this.frames.filter((x) => idsToDelete.includes(x.id))) this.assertOpen(f.inspection_id);
     this.frames = this.frames.filter((f) => !idsToDelete.includes(f.id));
   }
   /** Mirrors claim_issue_photo. No await between the counts and the push, so parallel requests are serialised like the advisory lock does. */

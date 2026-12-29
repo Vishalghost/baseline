@@ -59,19 +59,20 @@ export function uploadRoutes(deps: Deps): Hono<AppEnv> {
       if (i.requested_frames + body.count > budget) {
         throw invalid(`Too many upload URLs were requested for this inspection (at most ${budget}). Seal it with the frames that finished.`);
       }
-      if ((await store.reserveFrames(i.id, body.count, budget)) === null) {
-        throw conflict('This inspection can take no more frames.');
-      }
       const frames = Array.from({ length: body.count }, () => {
         const id = deps.randomUuid();
         return { id, key: frameKey(t.id, i.id, id, type) };
       });
-      await store.insertFrames(
+      // Reserve and insert in one atomic call: it waits for a seal in progress and then refuses.
+      const total = await store.registerFrames(
+        i.id,
         frames.map((f) => ({
           id: f.id, tenancy_id: t.id, kind: 'FRAME' as const, inspection_id: i.id, uploader_id: caller.userId,
           s3_key: f.key, content_type: type, max_bytes: body.size,
         })),
+        budget,
       );
+      if (total === null) throw conflict('This inspection can take no more frames.');
       const urls = await Promise.all(
         frames.map(async (f) => {
           const put = await storage.presignPut({ key: f.key, contentType: type, contentLength: body.size, expiresInSeconds });
@@ -125,32 +126,31 @@ export function uploadRoutes(deps: Deps): Hono<AppEnv> {
     let good = checked.filter((x) => x.ok);
     const missing = checked.filter((x) => !x.ok);
 
-    // Up to 120 URLs may be issued (a lost upload is re-requested), so more than 60 objects can arrive. A seal never
-    // becomes impossible because of that: with allowPartial the first 60 are kept and the rest are discarded.
+    // Decide what to keep WITHOUT changing anything yet. Nothing is deleted from the database or the bucket until
+    // the atomic seal below has been won, so a losing seal (another tab) cannot damage a sealed inspection.
+    // Up to 120 URLs may be issued (a lost upload is re-requested), so more than 60 objects can arrive: with
+    // allowPartial the first 60 are kept and the rest are discarded.
     const max = UPLOAD_RULES.maxFramesPerInspection;
-    if (good.length > max) {
-      if (!allowPartial) {
-        throw conflict(`${good.length} frames arrived but an inspection holds at most ${max}. Seal with allowPartial to keep the first ${max} and discard the rest.`);
-      }
-      const extra = good.slice(max);
-      await Promise.all(extra.map((x) => storage.remove(x.frame.s3_key)));
-      await store.deleteFrames(extra.map((x) => x.frame.id));
-      good = good.slice(0, max);
+    if (good.length > max && !allowPartial) {
+      throw conflict(`${good.length} frames arrived but an inspection holds at most ${max}. Seal with allowPartial to keep the first ${max} and discard the rest.`);
     }
+    good = good.slice(0, max);
     if (good.length < 1) {
       // Nothing is changed: the frames stay registered and the same URLs keep working until they expire.
       throw conflict('Uploads are still in progress. Try again in a moment.');
     }
-    if (missing.length > 0) {
-      if (!allowPartial) {
-        throw conflict(`${missing.length} of ${checked.length} frames have not finished uploading. Wait and try again, or seal with only the ${good.length} that finished (allowPartial).`);
-      }
-      // The only way to drop frames: the client asked for it explicitly.
-      await store.deleteFrames(missing.map((x) => x.frame.id));
+    if (missing.length > 0 && !allowPartial) {
+      throw conflict(`${missing.length} of ${checked.length} frames have not finished uploading. Wait and try again, or seal with only the ${good.length} that finished (allowPartial).`);
     }
 
-    const sealed = await store.sealInspection(i.id, { rooms, frameCount: good.length, at: deps.now().toISOString() });
-    if (!sealed) throw conflict('This inspection is sealed.');
+    // One atomic claim: the database locks the inspection, refuses if it is already sealed, keeps exactly the
+    // frames checked above, and removes every other row of it (a frame registered during the checks included).
+    const result = await store.sealInspection(i.id, { rooms, keepIds: good.map((x) => x.frame.id), at: deps.now().toISOString() });
+    if (!result) throw conflict('This inspection was sealed or changed while sealing. Reload and try again.');
+    // Only now, after the seal has committed, delete the objects of the rows it removed. Best effort: a failure
+    // leaves an orphan object with no row, which no read URL can reach.
+    await Promise.allSettled(result.removedKeys.map((key) => storage.remove(key)));
+    const sealed = result.inspection;
     return c.json(inspectionDto(sealed));
   });
 

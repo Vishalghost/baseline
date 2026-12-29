@@ -98,18 +98,22 @@ export function createPostgrestStore(db: Backend): Store {
       return must('createInspection', await db.from('inspections').insert({ tenancy_id: tenancyId, kind, recorder_id: recorderId }).select().single()) as unknown as InspectionRow;
     },
 
-    async reserveFrames(inspectionId, count, max) {
-      const res = (await db.rpc('reserve_frames', { p_inspection: inspectionId, p_count: count, p_max: max })) as Result<number | null>;
-      const total = ok('reserveFrames', res);
+    async registerFrames(inspectionId, rows, max) {
+      // One rpc = one transaction: reserve and insert cannot be split by a seal.
+      const p_rows = rows.map((r) => ({
+        id: r.id, tenancy_id: r.tenancy_id, uploader_id: r.uploader_id, s3_key: r.s3_key, content_type: r.content_type, max_bytes: r.max_bytes,
+      }));
+      const res = (await db.rpc('register_frames', { p_inspection: inspectionId, p_max: max, p_rows })) as Result<number | null>;
+      const total = ok('registerFrames', res);
       return total === null || total === undefined ? null : Number(total);
     },
 
     async sealInspection(id, input) {
-      const rows = ok(
-        'sealInspection',
-        await db.from('inspections').update({ captured_at: input.at, frame_count: input.frameCount, rooms: input.rooms }).eq('id', id).is('captured_at', null).select(),
-      );
-      return first(rows as unknown as InspectionRow[] | null);
+      const res = (await db.rpc('seal_inspection', { p_id: id, p_rooms: input.rooms, p_keep: input.keepIds, p_at: input.at })) as Result<string[] | null>;
+      const removed = ok('sealInspection', res);
+      if (removed === null || removed === undefined) return null;
+      const inspection = must('sealInspection', await db.from('inspections').select('*').eq('id', id).single()) as unknown as InspectionRow;
+      return { inspection, removedKeys: removed };
     },
 
     async insertFrames(rows) {
