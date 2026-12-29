@@ -1,5 +1,6 @@
 import { Check, CircleDot, Clock, Siren, TriangleAlert, type LucideIcon } from 'lucide-react';
-import type { Issue, IssueEvent, IssueStatus, Trade } from '../../lib/api';
+import type { Country, Issue, IssueEvent, IssueStatus, Trade } from '../../lib/api';
+import { localeFor } from '../../lib/format';
 import { CATEGORY_LABEL, TRADE_LABEL, URGENCY_LABEL, URGENCY_RANK, callPhrase, type IssueCategory, type Urgency } from '../../lib/triage';
 
 export const STATUS_LABEL: Record<IssueStatus, string> = {
@@ -58,12 +59,12 @@ export function byUrgencyThenDate(a: Issue, b: Issue): number {
 }
 
 /** Date and time without a zone label, for lists. */
-export function when(iso: string): string {
-  return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+export function when(iso: string, market?: Country): string {
+  return new Intl.DateTimeFormat(localeFor(market), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 }
 
 /** "just now", "5 minutes ago", "yesterday", "3 days ago"; older than a month falls back to the date. */
-export function relativeTime(iso: string, now: number = Date.now()): string {
+export function relativeTime(iso: string, now: number = Date.now(), market?: Country): string {
   const diff = new Date(iso).getTime() - now;
   const secs = Math.round(diff / 1000);
   const abs = Math.abs(secs);
@@ -72,7 +73,7 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   if (abs < 3600) return rtf.format(Math.round(secs / 60), 'minute');
   if (abs < 86_400) return rtf.format(Math.round(secs / 3600), 'hour');
   if (abs < 86_400 * 30) return rtf.format(Math.round(secs / 86_400), 'day');
-  return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+  return new Intl.DateTimeFormat(localeFor(market), { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
 }
 
 /** "Ibrahim Khan (Carpenter) is booked". */

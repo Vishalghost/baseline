@@ -15,6 +15,8 @@ const schema = z.object({
   BEDROCK_REGION: z.string().min(1).optional(),
   BEDROCK_MODEL_ID: z.string().min(1).optional(),
   BEDROCK_DAILY_CAP: z.coerce.number().int().min(0).max(1000).default(20),
+  /** Calls per day across ALL users. The per-user cap cannot stop many accounts; this does. */
+  BEDROCK_GLOBAL_DAILY_CAP: z.coerce.number().int().min(0).max(100000).default(200),
   BEDROCK_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(15000),
   /** The site's own origin, used to build invite links. Falls back to AMPLIFY_APP_URL, then the request's Origin. */
   APP_URL: z.string().url().optional(),

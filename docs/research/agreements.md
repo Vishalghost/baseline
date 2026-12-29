@@ -394,7 +394,7 @@ Source: [P], modelled on MTA s. 23 [V]. Builder note: do not insert "twice the r
 
 **A19. Stamp duty and registration.** This agreement will be stamped as required by the law of {{state}}. {{registration_sentence}} The cost of stamp duty and registration will be paid by {{cost_bearer}}.
 Source: Registration Act s. 17(1)(d) [S]; Karnataka Stamp Act Art. 30 [V]; Maharashtra Stamp Act Art. 36A [V]; Maharashtra Rent Control Act s. 55 [S].
-`registration_sentence` values: Maharashtra, any term: "The Landlord will register it under the Registration Act 1908." Other states, term over 11 months: "The parties will register it under the Registration Act 1908." Otherwise: leave empty.
+`registration_sentence` values: Maharashtra, any term: "The Landlord will register it under the Registration Act 1908." Other states, term exceeding one year (end date later than the same date one year after start; Registration Act s. 17(1)(d)): "The parties will register it under the Registration Act 1908." Otherwise: "Registration is optional because the term is not more than one year." (manager decision 2026-12-29; wording not lawyer-reviewed).
 
 **A20. Law and disputes.** This agreement is governed by the laws of India. Disputes will be decided by the courts or rent authorities at {{city}} that have jurisdiction.
 Source: [P].

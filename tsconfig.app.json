@@ -17,5 +17,8 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests"],
+  // Backend work: the Gen 3 adapter is typechecked by tsconfig.gen3.json until the Api it implements settles;
+  // the backend tests are typechecked with the server (they need Node types, not browser types).
+  "exclude": ["src/lib/gen3Api.ts", "tests/unit/backend", "tests/unit/review-backend"]
 }

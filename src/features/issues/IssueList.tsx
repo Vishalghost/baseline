@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Inbox, Plus } from 'lucide-react';
 import { AsyncView } from '../../components/AsyncView';
 import { EmptyState } from '../../components/EmptyState';
-import { api, type Issue, type Tenancy } from '../../lib/api';
+import { api, type Country, type Issue, type Tenancy } from '../../lib/api';
 import { useRole } from '../../lib/role';
 import { URGENCY_LABEL, type Urgency } from '../../lib/triage';
 import { useLive } from '../../lib/useLive';
@@ -38,10 +38,10 @@ function LandlordInbox() {
 }
 
 /** The newest thing that happened on an issue, so a list shows movement without opening each one. */
-function LatestLine({ issue }: { issue: Issue }) {
+function LatestLine({ issue, market }: { issue: Issue; market?: Country }) {
   const e = latestEvent(issue);
   if (!e || e.kind === 'REPORTED') return null;
-  return <p className="small latest-line">Latest: {eventSummary(e)} <span className="muted">· {relativeTime(e.at)}</span></p>;
+  return <p className="small latest-line">Latest: {eventSummary(e)} <span className="muted">· {relativeTime(e.at, undefined, market)}</span></p>;
 }
 
 function Pressed({ on, onClick, children }: { on: boolean; onClick: () => void; children: string }) {
@@ -57,6 +57,7 @@ export function InboxBody({ issues, tenancies }: { issues: Issue[]; tenancies: T
   const [urgency, setUrgency] = useState<UrgencyFilter>('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const where = useMemo(() => new Map(tenancies.map((t) => [t.id, t.unit || t.address])), [tenancies]);
+  const markets = useMemo(() => new Map(tenancies.map((t) => [t.id, t.country])), [tenancies]);
 
   const shown = useMemo(
     () =>
@@ -100,7 +101,7 @@ export function InboxBody({ issues, tenancies }: { issues: Issue[]; tenancies: T
                 {!i.readByLandlord && <span className="unread-dot" role="img" aria-label="Unread" />}
                 <UrgencyBadge urgency={i.triage.urgency} />
                 <StatusChip status={i.status} />
-                <span className="muted small issue-card__when">{when(i.createdAt)}</span>
+                <span className="muted small issue-card__when">{when(i.createdAt, markets.get(i.tenancyId))}</span>
               </div>
               <h2 className="issue-card__title"><Link to={`/issues/${i.id}`}>{i.title}</Link></h2>
               <p className="muted small">{i.room} · {where.get(i.tenancyId) ?? 'Tenancy'}</p>
@@ -108,7 +109,7 @@ export function InboxBody({ issues, tenancies }: { issues: Issue[]; tenancies: T
                 <p className="triage-card__line"><strong>Auto-triage:</strong> {triageLine(i.triage)}</p>
                 <p className="small">{i.triage.summary}</p>
               </div>
-              <LatestLine issue={i} />
+              <LatestLine issue={i} market={markets.get(i.tenancyId)} />
             </li>
           ))}
         </ul>
@@ -127,6 +128,7 @@ function TenantIssues() {
     <AsyncView state={state} retry={retry}>
       {({ issues, tenancies }) => {
         const home = tenancies[0];
+        const marketOf = (i: Issue) => tenancies.find((t) => t.id === i.tenancyId)?.country;
         const report = home && (
           <Link className="btn" to={`/tenancies/${home.id}/issues/new`}>
             <Plus size={18} strokeWidth={2} aria-hidden="true" /> Report a problem
@@ -151,12 +153,12 @@ function TenantIssues() {
                       {!i.readByTenant && <span className="unread-dot" role="img" aria-label="New update" />}
                       <StatusChip status={i.status} />
                       <CategoryChip category={i.triage.category} />
-                      <span className="muted small issue-card__when">{when(i.createdAt)}</span>
+                      <span className="muted small issue-card__when">{when(i.createdAt, marketOf(i))}</span>
                     </div>
                     <h2 className="issue-card__title"><Link to={`/issues/${i.id}`}>{i.title}</Link></h2>
                     <p className="muted small">{i.room}</p>
                     <p className="small">{STATUS_HINT[i.status]}</p>
-                    <LatestLine issue={i} />
+                    <LatestLine issue={i} market={marketOf(i)} />
                   </li>
                 ))}
               </ul>

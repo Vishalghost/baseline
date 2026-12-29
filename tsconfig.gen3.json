@@ -1,0 +1,12 @@
+{
+  // Typechecks the Gen 3 browser adapter against the Api interface, apart from the SPA build, plus the review
+  // tests that import it. These tests also import server code and node:fs, so this project (and ONLY this one
+  // of the browser-flavoured projects) gets node types; src/ for the SPA never does.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.gen3.tsbuildinfo",
+    "types": ["vite/client", "vitest/globals", "node"]
+  },
+  "include": ["src/lib/gen3Api.ts", "tests/unit/review-backend"],
+  "exclude": []
+}

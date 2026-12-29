@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Check, Copy, Link2, MessageCircle, Video, Wrench } from 'lucide-react';
+import { Check, Copy, FilePen, Link2, Mail, MessageCircle, Video, Wrench } from 'lucide-react';
 import { AsyncView } from '../../components/AsyncView';
 import { IconTile } from '../../components/IconTile';
 import { YourHome } from '../../components/YourHome';
@@ -21,9 +21,22 @@ export function TenancyDetail() {
 }
 
 /** The text a landlord sends. The link is the only thing the tenant needs. */
+function inviteText(address: string, inviteUrl: string): string {
+  return `Hi! I'm using Baseline to record the condition of ${address} so we can settle the deposit fairly. Join as the tenant here: ${inviteUrl}`;
+}
+
 export function whatsappUrl(address: string, inviteUrl: string): string {
-  const text = `Hi! I'm using Baseline to record the condition of ${address} so we can settle the deposit fairly. Join as the tenant here: ${inviteUrl}`;
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  return `https://wa.me/?text=${encodeURIComponent(inviteText(address, inviteUrl))}`;
+}
+
+/** `?&body=` is the form both iOS and Android accept when no recipient is filled in. */
+export function smsUrl(address: string, inviteUrl: string): string {
+  return `sms:?&body=${encodeURIComponent(inviteText(address, inviteUrl))}`;
+}
+
+export function mailtoUrl(address: string, inviteUrl: string): string {
+  const subject = encodeURIComponent('Join me on Baseline');
+  return `mailto:?subject=${subject}&body=${encodeURIComponent(inviteText(address, inviteUrl))}`;
 }
 
 function TenancyView({ id }: { id: string }) {
@@ -69,6 +82,11 @@ function TenancyView({ id }: { id: string }) {
             </div>
             <div className="page-head__side">
               <StatusBadge status={t.status} />
+              {role === 'landlord' && (
+                <Link className="btn btn--secondary" to={`/tenancies/${t.id}/agreement`}>
+                  <FilePen size={16} strokeWidth={1.75} aria-hidden="true" /> Agreement
+                </Link>
+              )}
               {role === 'landlord' && canCompare(t) && (
                 <Link className="btn btn--secondary" to={`/tenancies/${t.id}/compare`}>Compare before/after</Link>
               )}
@@ -94,7 +112,7 @@ function TenancyView({ id }: { id: string }) {
               <div className="card">
                 <p className="muted small">{issues.filter(isOpen).length} open of {issues.length}</p>
                 <ul className="list list--tight">
-                  {issues.slice(0, 5).map((i) => <IssueRow key={i.id} issue={i} landlord={role === 'landlord'} />)}
+                  {issues.slice(0, 5).map((i) => <IssueRow key={i.id} issue={i} landlord={role === 'landlord'} market={t.country} />)}
                 </ul>
               </div>
             )}
@@ -109,7 +127,7 @@ function TenancyView({ id }: { id: string }) {
                     <h3 className="card__title">{i.kind === 'MOVE_IN' ? 'Move-in inspection' : 'Move-out inspection'}</h3>
                     {i.capturedAt ? (
                       <p className="muted">
-                        {i.frameCount} frames · {i.rooms.length} rooms · {formatDateTime(i.capturedAt)}
+                        {i.frameCount} frames · {i.rooms.length} rooms · {formatDateTime(i.capturedAt, t.country)}
                       </p>
                     ) : (
                       <p className="muted">{role === 'landlord' ? 'Not recorded yet.' : 'Your landlord has not recorded this yet.'}</p>
@@ -158,9 +176,20 @@ function TenancyView({ id }: { id: string }) {
                       {copied ? <Check size={16} strokeWidth={2} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.75} aria-hidden="true" />}
                       {copied ? 'Copied' : 'Copy link'}
                     </button>
-                    <a className="btn btn--secondary btn--sm" href={whatsappUrl(t.address, invite)} target="_blank" rel="noopener noreferrer">
-                      <MessageCircle size={16} strokeWidth={1.75} aria-hidden="true" /> Share on WhatsApp
-                    </a>
+                    {t.country === 'US' ? (
+                      <>
+                        <a className="btn btn--secondary btn--sm" href={smsUrl(t.address, invite)}>
+                          <MessageCircle size={16} strokeWidth={1.75} aria-hidden="true" /> Send by SMS
+                        </a>
+                        <a className="btn btn--secondary btn--sm" href={mailtoUrl(t.address, invite)}>
+                          <Mail size={16} strokeWidth={1.75} aria-hidden="true" /> Send by email
+                        </a>
+                      </>
+                    ) : (
+                      <a className="btn btn--secondary btn--sm" href={whatsappUrl(t.address, invite)} target="_blank" rel="noopener noreferrer">
+                        <MessageCircle size={16} strokeWidth={1.75} aria-hidden="true" /> Share on WhatsApp
+                      </a>
+                    )}
                   </div>
                 </div>
               )}

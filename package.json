@@ -5,11 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && npm run build:server",
+    "build:server": "esbuild server/main.ts --bundle --platform=node --format=esm --target=node24 --packages=external --outfile=dist-server/server.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:backend": "vitest run tests/unit/backend",
     "lint": "eslint .",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "typecheck:gen3": "tsc -p tsconfig.gen3.json --noEmit",
+    "dev:api": "tsx --env-file-if-exists=.env.local server/main.ts",
+    "rls:smoke": "node scripts/rls-smoke.mjs"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.168",
@@ -40,6 +45,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",

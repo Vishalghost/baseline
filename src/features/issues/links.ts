@@ -33,3 +33,9 @@ export function issueMessage(
 export function whatsappHref(phone: string, text: string): string {
   return `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 }
+
+/** Example values shown in the empty contact fields, per market. */
+export const CONTACT_PLACEHOLDER = {
+  IN: { name: 'Suresh Kulkarni', phone: '98450 01234' },
+  US: { name: 'Alex Rivera', phone: '(512) 555-0134' },
+} as const;

@@ -35,6 +35,8 @@ export interface TriageInput {
   priceItems?: readonly QuoteItem[];
   /** The tenancy's currency, used when no price-list item sets one. Defaults to INR. */
   currency?: 'INR' | 'USD';
+  /** The property's market, for the wording of the assessment. Defaults to the one the currency implies. */
+  country?: 'IN' | 'US';
 }
 
 export type Severity = 'MINOR' | 'MODERATE' | 'SEVERE';
@@ -548,26 +550,27 @@ function pickSeverity(urgency: Urgency, hazards: Hazard[], text: string): Severi
   return (['MINOR', 'MODERATE', 'SEVERE'] as const)[level]!;
 }
 
-type Cause = [RegExp, string, string];
+/** Pattern, cause, fix, then the US wording of the two where India's terms do not carry over. */
+type Cause = [RegExp, string, string, usCause?: string, usFix?: string];
 
 const CAUSES: Record<IssueCategory, Cause[]> = {
   plumbing: [
-    [/\b(flood|flooded|flooding|burst|everywhere|pouring|gushing)\b/, 'A burst or disconnected pipe is releasing a lot of water.', 'Close the water main, then repair or replace the damaged pipe section.'],
+    [/\b(flood|flooded|flooding|burst|everywhere|pouring|gushing)\b/, 'A burst or disconnected pipe is releasing a lot of water.', 'Close the water main, then repair or replace the damaged pipe section.', undefined, 'Turn off the main water shutoff, then repair or replace the damaged pipe section.'],
     [/\b(sink|cabinet|under)\b.*\b(leak|leaking|drip|dripping|wet)|\b(leak|leaking|drip|dripping|wet)\b.*\b(sink|cabinet|under)\b/, 'A loose or worn pipe joint, trap or washer under the sink is letting water seep into the cabinet.', 'Tighten or replace the joint, trap or washer, and dry the cabinet base.'],
-    [/\b(tap|taps|faucet|nal|nalka|tonti)\b/, 'A worn washer or cartridge in the tap is letting water escape.', 'Replace the tap washer or cartridge.'],
-    [/\b(flush|toilet|commode|wc)\b/, 'A faulty flush valve or cistern fitting.', 'Replace the flush valve or float and check the cistern seal.'],
+    [/\b(tap|taps|faucet|nal|nalka|tonti)\b/, 'A worn washer or cartridge in the tap is letting water escape.', 'Replace the tap washer or cartridge.', 'A worn washer or cartridge in the faucet is letting water escape.', 'Replace the faucet washer or cartridge.'],
+    [/\b(flush|toilet|commode|wc)\b/, 'A faulty flush valve or cistern fitting.', 'Replace the flush valve or float and check the cistern seal.', 'A faulty flush valve or toilet tank fitting.', 'Replace the flush valve or float and check the tank seal.'],
     [/\b(drain|blocked|blockage|clogged|clog|choked|choke|nali)\b/, 'A blockage of hair, grease or debris in the drain line.', 'Clear the drain and check the trap.'],
-    [/\b(seepage|seeping|seep|damp|dampness|moisture|ceiling|wall)\b/, 'A hidden leak in the pipework behind the wall or in the flat above.', 'Trace the leak, repair the pipe, and let the wall dry before repainting.'],
+    [/\b(seepage|seeping|seep|damp|dampness|moisture|ceiling|wall)\b/, 'A hidden leak in the pipework behind the wall or in the flat above.', 'Trace the leak, repair the pipe, and let the wall dry before repainting.', 'A hidden leak in the pipes behind the wall or in the unit above.'],
   ],
   electrical: [
-    [/\b(spark|sparks|sparking|sparked|chingari|short circuit|burn|burnt|burning|melted|smoke|smoking)\b/, 'A loose connection or worn contacts are arcing inside the switch or socket.', 'Keep the circuit switched off. An electrician should replace the switch or socket and check the wiring.'],
-    [/\b(shock|karant|current)\b/, 'Leakage current from damaged insulation or a missing earth connection.', 'An electrician should check the earthing and the wiring at that point before it is used again.'],
-    [/\b(mcb|fuse|tripping|trips|tripped)\b/, 'An overloaded circuit or a faulty appliance is tripping the MCB.', 'Find the faulty appliance or circuit, and replace the MCB if it is worn.'],
+    [/\b(spark|sparks|sparking|sparked|chingari|short circuit|burn|burnt|burning|melted|smoke|smoking)\b/, 'A loose connection or worn contacts are arcing inside the switch or socket.', 'Keep the circuit switched off. An electrician should replace the switch or socket and check the wiring.', 'A loose connection or worn contacts are arcing inside the switch or outlet.', 'Keep the breaker off. An electrician should replace the switch or outlet and check the wiring.'],
+    [/\b(shock|karant|current)\b/, 'Leakage current from damaged insulation or a missing earth connection.', 'An electrician should check the earthing and the wiring at that point before it is used again.', 'Leakage current from damaged insulation or a missing ground connection.', 'An electrician should check the grounding and the wiring at that point before it is used again.'],
+    [/\b(mcb|fuse|tripping|trips|tripped)\b/, 'An overloaded circuit or a faulty appliance is tripping the MCB.', 'Find the faulty appliance or circuit, and replace the MCB if it is worn.', 'An overloaded circuit or a faulty appliance is tripping the breaker.', 'Find the faulty appliance or circuit, and have the breaker and panel checked.'],
     [/\b(bulb|tubelight|tube light|light|lights|led|lamp)\b/, 'A failed bulb or driver, or a loose connection.', 'Replace the bulb or driver and tighten the connection.'],
   ],
   appliance: [
-    [/\b(gas|lpg|cylinder|regulator|png)\b/, 'A worn rubber tube or a loose regulator connection is letting gas escape.', 'Close the regulator, then have the tube and regulator replaced.'],
-    [/\b(acs?|air conditioner)\b/, 'A clogged filter, low refrigerant or a faulty capacitor.', 'Service the AC, clean the filters and check the gas and capacitor.'],
+    [/\b(gas|lpg|cylinder|regulator|png)\b/, 'A worn rubber tube or a loose regulator connection is letting gas escape.', 'Close the regulator, then have the tube and regulator replaced.', 'A damaged gas connector or a loose fitting is letting gas escape.', 'Close the gas shutoff valve, have the gas utility check for leaks, then have the connector replaced.'],
+    [/\b(acs?|air conditioner)\b/, 'A clogged filter, low refrigerant or a faulty capacitor.', 'Service the AC, clean the filters and check the gas and capacitor.', undefined, 'Service the AC, clean the filters and check the refrigerant and capacitor.'],
     [/\b(fridge|frij|refrigerator|freezer)\b/, 'A faulty thermostat, relay or low refrigerant.', 'Have the cooling system checked and the faulty part replaced.'],
     [/\b(geyser|geezer|gizer|water heater)\b/, 'A burnt heating element or a faulty thermostat.', 'Replace the heating element or thermostat.'],
     [/\b(washing machine|washer)\b/, 'A blocked drain filter, worn hose or faulty inlet valve.', 'Clean the filter and replace the hose or valve if worn.'],
@@ -581,10 +584,10 @@ const CAUSES: Record<IssueCategory, Cause[]> = {
     [/\b(door|darwaza)\b/, 'The door has swollen or shifted, so it no longer fits the frame.', 'Plane the door or realign the frame.'],
   ],
   pest: [
-    [/\b(termite|termites|deemak|dimak|white ant)\b/, 'Termites are feeding on wood, most likely from damp wood or soil contact.', 'Do an anti-termite treatment and fix the damp source.'],
+    [/\b(termite|termites|deemak|dimak|white ant)\b/, 'Termites are feeding on wood, most likely from damp wood or soil contact.', 'Do an anti-termite treatment and fix the damp source.', undefined, 'Get a termite treatment and fix the damp source.'],
     [/\b(rat|rats|mouse|mice|chuha|chuhe)\b/, 'Rodents are getting in through gaps near pipes or cabinets and finding food.', 'Seal the entry gaps and set bait or traps.'],
     [/\b(cockroach|cockroaches|roach|roaches)\b/, 'Cockroaches are breeding near food, water and warm spots, usually in the kitchen.', 'Do a gel or spray treatment in the kitchen and drains.'],
-    [/\b(snake|saanp|sanp)\b/, 'A snake has entered through a gap or drain.', 'Keep away, call the forest helpline or a rescuer, and seal the gap.'],
+    [/\b(snake|saanp|sanp)\b/, 'A snake has entered through a gap or drain.', 'Keep away, call the forest helpline or a rescuer, and seal the gap.', undefined, 'Keep away, call animal control or a wildlife remover, and seal the gap.'],
   ],
   cleaning: [],
   other: [],
@@ -600,9 +603,12 @@ const CAUSE_DEFAULT: Record<IssueCategory, [string, string]> = {
   other: ['Cause not clear from the report.', 'Have someone take a look and decide what is needed.'],
 };
 
-function pickCause(category: IssueCategory, text: string): { likelyCause: string; recommendedFix: string } {
-  for (const [re, cause, fix] of CAUSES[category]) {
-    if (re.test(text)) return { likelyCause: cause, recommendedFix: fix };
+function pickCause(category: IssueCategory, text: string, country: 'IN' | 'US'): { likelyCause: string; recommendedFix: string } {
+  for (const [re, cause, fix, usCause, usFix] of CAUSES[category]) {
+    if (!re.test(text)) continue;
+    return country === 'US'
+      ? { likelyCause: usCause ?? cause, recommendedFix: usFix ?? fix }
+      : { likelyCause: cause, recommendedFix: fix };
   }
   const [cause, fix] = CAUSE_DEFAULT[category];
   return { likelyCause: cause, recommendedFix: fix };
@@ -619,8 +625,10 @@ export function triageText(input: TriageInput): TriageResult {
   let trade = TRADE_FOR[category];
   if (hazards.includes('gas')) trade = 'gas technician';
   const severity = pickSeverity(urgency, hazards, all);
-  const match = matchPriceItem(input.priceItems ?? [], category, `${input.title} ${input.description}`);
-  const assessment: Assessment = { severity, ...pickCause(category, all), quote: buildQuote(trade, severity, match, input.currency, all) };
+  // A price in another currency is not a price for this tenancy; it is never converted.
+  const items = (input.priceItems ?? []).filter((p) => !input.currency || !p.currency || p.currency === input.currency);
+  const match = matchPriceItem(items, category, `${input.title} ${input.description}`);
+  const assessment: Assessment = { severity, ...pickCause(category, all, input.country ?? (input.currency === 'USD' ? 'US' : 'IN')), quote: buildQuote(trade, severity, match, input.currency, all) };
   return { category, urgency, summary: buildSummary(input, urgency, trade, hazards), trade, assessment, source: 'rules' };
 }
 
@@ -631,17 +639,22 @@ export const rulesTriage: Triage = {
 /** The engine the app uses. Replace with a Bedrock-backed `Triage` when the backend exists. */
 export const triage: Triage = rulesTriage;
 
-/** A short safety instruction for a tenant who has just reported an emergency. */
-export function safetyTip(result: Pick<TriageResult, 'category' | 'trade' | 'urgency'>): string | null {
+/** A short safety instruction for a tenant who has just reported an emergency, for the property's country. */
+export function safetyTip(result: Pick<TriageResult, 'category' | 'trade' | 'urgency'>, country: 'IN' | 'US' = 'IN'): string | null {
   if (result.urgency !== 'EMERGENCY') return null;
+  const us = country === 'US';
   if (result.trade === 'gas technician') {
-    return 'Close the gas regulator, open the windows and do not use switches or flames. Call 112 if the smell is strong.';
+    return us
+      ? "Leave the building now. Don't use switches or flames. Once outside, call 911, then your gas utility."
+      : 'Close the gas regulator, open the windows and do not use switches or flames. Call 112 if the smell is strong.';
   }
   if (result.category === 'electrical') {
-    return 'Switch off the affected circuit at the MCB and keep away from it. Call 112 or 101 if you see fire or smoke.';
+    return us
+      ? 'Switch off the affected circuit at the breaker and keep away from it. Call 911 if you see fire or smoke.'
+      : 'Switch off the affected circuit at the MCB and keep away from it. Call 112 or 101 if you see fire or smoke.';
   }
   if (result.category === 'plumbing') {
     return 'Close the water main if you can and keep electrical items away from the water.';
   }
-  return 'If anyone is in danger, call 112 first.';
+  return `If anyone is in danger, call ${us ? '911' : '112'} first.`;
 }

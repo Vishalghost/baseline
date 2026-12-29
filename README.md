@@ -31,7 +31,14 @@ To see both sides at once, open the app in two tabs of the same browser and sign
 4. **Review.** The landlord confirms or rejects each finding and picks a price from their own price list.
 5. **Report.** The tenant sees confirmed items only, and can dispute each one with a reason.
 
-During the tenancy, the tenant can also report repairs. Keyword rules suggest the category, urgency and trade, and both sides follow the same timeline of updates and messages.
+During the tenancy, the tenant can also report repairs. Keyword rules suggest the category, urgency and trade, and both sides follow the same timeline of updates and messages. Only the landlord contacts tradespeople.
+
+Other pages:
+
+- **Draft agreement** (landlord). Builds a draft rental agreement with a move-in record annex, for Karnataka, Maharashtra and Delhi, or California, Florida, New York, Georgia and Texas. Every clause shows where it comes from. It is a draft to review, not legal advice, and no lawyer has reviewed it.
+- **Emergency** (tenant). Shows the local emergency numbers (112 in India, 911 in the United States) and the tenant's own emergency contacts.
+- **Help.** Answers to common questions, and a form to contact support.
+- **Contacts.** Save a service contact to your phone as a vCard, or add one directly from a repair request.
 
 ## What works today
 
@@ -42,7 +49,9 @@ During the tenancy, the tenant can also report repairs. Keyword rules suggest th
 | Repair requests, messages and service contacts | Working, synced between tabs of one browser |
 | Repair triage | Working, using keyword rules |
 | PostgreSQL schema with row-level security | Written in [`migrations/`](migrations), not connected to the app |
-| Real accounts, photo upload and hosted API | Not connected yet |
+| Draft agreement, emergency and help pages | Working |
+| Hosted API (Hono), sign-in, photo upload to S3 | Written in [`server/`](server), tested with fakes, not deployed |
+| AWS setup scripts | Written in [`scripts/aws/`](scripts/aws), dry run by default |
 | AI comparison of move-in and move-out photos | Planned |
 
 ## Design decisions
@@ -71,10 +80,12 @@ React 19, TypeScript, Vite, React Router, Vitest and React Testing Library. The 
 
 ```
 src/capture/      camera and file capture, frame scoring and selection
-src/features/     screens: inspection, compare, review, report, issues, pricing
+src/features/     screens: inspection, compare, review, report, issues, pricing,
+                  agreements, emergency, help
 src/lib/          data interface, browser storage, repair triage, region rules
 migrations/       PostgreSQL schema and row-level security policies
-server/           start of the backend: configuration and error types
+server/           backend API: routes, validation, S3 uploads, triage
+scripts/aws/      AWS setup scripts (dry run unless -Apply)
 tests/unit/       unit and component tests
 docs/             product spec and research
 ```
@@ -83,4 +94,4 @@ The full product spec is in [`docs/spec.md`](docs/spec.md).
 
 ## Disclaimer
 
-Baseline organises evidence. It does not give legal advice, and deposit rules vary by country and state.
+Baseline organises evidence. It does not give legal advice, and deposit rules vary by country and state. Draft agreements must be checked by a qualified person before anyone signs them.

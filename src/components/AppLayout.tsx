@@ -24,6 +24,9 @@ const TITLES: [string, string][] = [
   ['/issues/:issueId', 'Issue'],
   ['/contacts', 'Service contacts'],
   ['/price-list', 'Price list'],
+  ['/tenancies/:id/agreement', 'Draft rental agreement'],
+  ['/emergency', 'Emergency contacts'],
+  ['/help', 'Help'],
 ];
 
 export function titleFor(pathname: string): string {
@@ -61,9 +64,10 @@ export function AppLayout() {
   const other = otherRole(role);
   const otherName = DEMO_REGION_PROFILES[region][other].name;
   const switchSide = () => {
-    // The shared demo tenancy reads fine from both sides, so stay on it; otherwise go to that side's home.
+    // The shared demo tenancy reads fine from both sides, so stay on it, except on the pages only one role
+    // may open; otherwise go to that side's home.
     const sharedId = region === 'US' ? 't-6' : 't-1';
-    const shared = (pathname === `/tenancies/${sharedId}` || pathname.startsWith(`/tenancies/${sharedId}/`)) && !/\/(review|compare|capture)(\/|$)/.test(pathname);
+    const shared = (pathname === `/tenancies/${sharedId}` || pathname.startsWith(`/tenancies/${sharedId}/`)) && !/\/(review|compare|capture|agreement|issues\/new)(\/|$)/.test(pathname);
     signInDemo(other);
     if (!shared) navigate(DEMO_REGION_HOME[region][other]);
   };
@@ -101,6 +105,8 @@ export function AppLayout() {
                 <NavLink to="/issues">Issues</NavLink>
                 {role === 'landlord' && <NavLink to="/contacts">Contacts</NavLink>}
                 {role === 'landlord' && <NavLink to="/price-list">Price list</NavLink>}
+                {role === 'tenant' && <NavLink to="/emergency">Emergency</NavLink>}
+                <NavLink to="/help">Help</NavLink>
               </nav>
               <div className="identity">
                 <NotificationBell />

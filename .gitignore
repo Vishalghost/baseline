@@ -10,3 +10,5 @@ blob-report
 *.tsbuildinfo
 .DS_Store
 .secrets/
+dist-server/
+amplify.local.json

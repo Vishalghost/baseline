@@ -2,7 +2,7 @@ import type { Currency } from './api';
 import type { Country } from './region';
 
 /** Locale for a market: India writes day-first with lakh grouping, the US month-first. */
-function localeFor(market: Currency | Country | undefined): 'en-IN' | 'en-US' {
+export function localeFor(market: Currency | Country | undefined): 'en-IN' | 'en-US' {
   return market === 'USD' || market === 'US' ? 'en-US' : 'en-IN';
 }
 

@@ -6,7 +6,7 @@ import { EvidencePair } from '../../components/EvidencePair';
 import { api, type Currency, type Finding, type PriceItem, type Tenancy } from '../../lib/api';
 import { formatMoney } from '../../lib/format';
 import { useRole } from '../../lib/role';
-import { useAsync } from '../../lib/useAsync';
+import { useLive } from '../../lib/useLive';
 
 const VERDICT: Record<Finding['verdict'], { label: string; tone: string }> = {
   DAMAGE: { label: 'AI: damage', tone: 'danger' },
@@ -72,7 +72,7 @@ function FindingCard({ f, prices, currency, locked, onChange }: CardProps) {
           {f.disputed && <span className="badge badge--warn">Disputed by tenant</span>}
         </div>
       </div>
-      <EvidencePair title={`${f.room} ${f.feature}`} scene={f.scene} moveInAt={f.moveInAt} moveOutAt={f.moveOutAt} showDamage={f.verdict === 'DAMAGE'} />
+      <EvidencePair title={`${f.room} ${f.feature}`} scene={f.scene} moveInAt={f.moveInAt} moveOutAt={f.moveOutAt} showDamage={f.verdict === 'DAMAGE'} market={currency} />
       <div className="ai-note">
         <p className="ai-note__meta">
           <span className="ai-tag"><Sparkles size={14} strokeWidth={1.75} aria-hidden="true" /> AI suggestion</span>
@@ -149,6 +149,8 @@ export function ReviewBody({ data }: { data: BodyData }) {
   }
 
   const { currency } = data.tenancy;
+  // Prices are never converted, so only items in this tenancy's currency can be charged.
+  const prices = data.prices.filter((p) => p.currency === currency);
   const locked = status === 'REPORT_ISSUED';
   const pending = findings.filter((f) => f.status === 'PENDING').length;
   const reviewed = findings.length - pending;
@@ -173,7 +175,7 @@ export function ReviewBody({ data }: { data: BodyData }) {
   const noBaseline = findings.filter((f) => f.verdict === 'NOT_COMPARABLE');
   const renderCards = (list: Finding[]) =>
     list.map((f) => (
-      <FindingCard key={f.id} f={f} prices={data.prices} currency={currency} locked={locked} onChange={onChange} />
+      <FindingCard key={f.id} f={f} prices={prices} currency={currency} locked={locked} onChange={onChange} />
     ));
 
   return (
@@ -222,7 +224,7 @@ export function ReviewBody({ data }: { data: BodyData }) {
 export function Review() {
   const { id = '' } = useParams();
   const { actor } = useRole();
-  const { state, retry } = useAsync(async () => {
+  const { state, retry } = useLive(async () => {
     const [findings, prices, tenancy] = await Promise.all([
       api.listFindings(actor, id),
       api.listPriceItems(actor),

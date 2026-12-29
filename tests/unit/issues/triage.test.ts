@@ -220,3 +220,52 @@ describe('assessment', () => {
     expect(t('Something strange').assessment.likelyCause).toMatch(/not clear/i);
   });
 });
+
+describe('market rules', () => {
+  it('gives US safety advice for a US property and keeps India as the default', () => {
+    const gas = triageText({ title: 'Gas leak', description: '', room: 'Kitchen' });
+    expect(safetyTip(gas)).toMatch(/112/);
+    expect(safetyTip(gas, 'US')).toBe("Leave the building now. Don't use switches or flames. Once outside, call 911, then your gas utility.");
+  });
+
+  it('never quotes a price-list item from another currency', () => {
+    const r = triageText({
+      title: 'switchboard not working', description: '', room: 'Hall', currency: 'USD',
+      priceItems: [{ label: 'Switchboard repair', unitCents: 80000, currency: 'INR' }],
+    });
+    expect(r.assessment.quote?.currency ?? 'USD').toBe('USD');
+    expect(r.assessment.quote?.basis ?? '').not.toMatch(/price list/);
+  });
+});
+
+describe('US wording in the assessment', () => {
+  // One report for every cause row, plus each category's default.
+  const reports = [
+    'pipe burst, water everywhere', 'water leaking under the sink', 'tap dripping', 'toilet flush broken',
+    'drain is blocked', 'damp seepage on the wall', 'pipe problem',
+    'switch sparking', 'got an electric shock', 'breaker keeps tripping', 'light not working', 'socket is dead',
+    'gas smell near the stove', 'AC not cooling', 'fridge not cooling', 'water heater not heating',
+    'washing machine not draining', 'exhaust fan noisy',
+    'door lock broken', 'hinge broken', 'cupboard drawer broken', 'window latch broken', 'door stuck',
+    'termites in the wood', 'rats in the kitchen', 'cockroaches in the kitchen', 'snake in the bathroom',
+    'deep cleaning needed', 'something strange',
+  ];
+  const wording = (title: string, country: 'IN' | 'US') => {
+    const a = triageText({ title, description: '', room: 'Kitchen', country }).assessment;
+    return `${a.likelyCause} ${a.recommendedFix}`;
+  };
+
+  it('uses no India-specific term for a US property', () => {
+    const indian = /\b(MCB|regulator|LPG|cylinder|rubber tube|flat|earth|earthing|socket|tap|cistern|anti-termite|forest)\b/i;
+    for (const title of reports) expect(wording(title, 'US'), title).not.toMatch(indian);
+    expect(wording('breaker keeps tripping', 'US')).toMatch(/breaker.*panel/);
+    expect(wording('gas smell near the stove', 'US')).toMatch(/shutoff valve.*utility/);
+  });
+
+  it('keeps the India wording, and follows the currency when no country is given', () => {
+    expect(wording('breaker keeps tripping', 'IN')).toMatch(/MCB/);
+    expect(wording('gas smell near the stove', 'IN')).toMatch(/regulator/);
+    const usd = triageText({ title: 'MCB keeps tripping', description: '', room: 'Hall', currency: 'USD' });
+    expect(usd.assessment.recommendedFix).toMatch(/breaker/);
+  });
+});

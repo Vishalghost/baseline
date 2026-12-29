@@ -67,7 +67,7 @@ export function DetailBody({ issue, tenancy, contacts }: { issue: Issue; tenancy
     if (unread) void api.markIssueRead(actor, issue.id).catch(() => undefined);
   }, [unread, actor, issue.id]);
 
-  const tip = !landlord && issue.status !== 'RESOLVED' ? safetyTip(issue.triage) : null;
+  const tip = !landlord && issue.status !== 'RESOLVED' ? safetyTip(issue.triage, tenancy.country) : null;
 
   return (
     <div className="stack">
@@ -77,7 +77,7 @@ export function DetailBody({ issue, tenancy, contacts }: { issue: Issue; tenancy
           <div>
             <p className="eyebrow">{issue.room} · {tenancy.unit || tenancy.address}</p>
             <h1>{issue.title}</h1>
-            <p className="muted small">Reported {formatDateTime(issue.createdAt)}{landlord ? ` by ${tenancy.tenantName}` : ''}</p>
+            <p className="muted small">Reported {formatDateTime(issue.createdAt, tenancy.country)}{landlord ? ` by ${tenancy.tenantName}` : ''}</p>
           </div>
           <div className="chip-row">
             {landlord && <UrgencyBadge urgency={issue.triage.urgency} />}
@@ -115,7 +115,7 @@ export function DetailBody({ issue, tenancy, contacts }: { issue: Issue; tenancy
           </section>
           <section className="card stack" aria-labelledby="act-h">
             <h2 id="act-h">Updates and messages</h2>
-            <Timeline events={issue.events} viewer={role} />
+            <Timeline events={issue.events} viewer={role} market={tenancy.country} />
             <MessageComposer
               issueId={issue.id}
               placeholder={landlord ? `Message ${tenancy.tenantName}` : 'Message your landlord'}

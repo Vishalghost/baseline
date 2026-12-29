@@ -189,7 +189,7 @@ export interface ContactInput {
   name: string;
   trade: Trade;
   phone: string;
-  /** Defaults to the landlord's country (that of their first tenancy, else IN). */
+  /** Defaults to the contact's saved country when editing, else the landlord's (that of their first tenancy, else IN). */
   country?: Country;
 }
 
@@ -689,11 +689,21 @@ let status: 'saved' | 'memory-only' = 'saved';
 /** The last string this tab wrote or read, so an echo of identical data does not re-notify. */
 let lastSerialized: string | null = null;
 
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/** An array of objects that each have a string id, and pass `also` when given. */
+function isRecords(x: unknown, also: (r: Record<string, unknown>) => boolean = () => true): boolean {
+  return Array.isArray(x) && x.every((r) => isObject(r) && typeof r.id === 'string' && also(r));
+}
+
 function isDb(x: unknown): x is Db {
-  if (typeof x !== 'object' || x === null) return false;
-  const d = x as Record<string, unknown>;
+  if (!isObject(x)) return false;
+  const d = x;
   return (
-    ['tenancies', 'findings', 'prices', 'issues', 'contacts', 'tickets'].every((k) => Array.isArray(d[k])) &&
+    ['findings', 'prices', 'contacts', 'tickets'].every((k) => isRecords(d[k])) &&
+    // The nested lists and the triage block are read on the way out, so a bad one would break every read.
+    isRecords(d.tenancies, (t) => isRecords(t.inspections, (i) => Array.isArray(i.rooms))) &&
+    isRecords(d.issues, (i) => isRecords(i.events) && isObject(i.triage) && isObject(i.triage.assessment)) &&
     ['nextId', 'nextIssueId', 'nextContactId', 'nextEventId', 'nextTicketId'].every((k) => typeof d[k] === 'number')
   );
 }
@@ -955,6 +965,7 @@ export const mockApi: Api = {
     } else {
       const p = db.prices.find((x) => x.id === priceItemId && x.ownerId === actor.userId);
       if (!p) throw new ValidationError('Choose an item from your own price list.');
+      if (p.currency !== t.currency) throw new ValidationError(`Choose a price item in ${t.currency}, the currency of this tenancy.`);
       f.priceItemId = p.id;
       f.priceLabel = p.label;
       f.amountCents = p.unitCents;
@@ -1135,9 +1146,9 @@ export const mockApi: Api = {
     if (photo !== null && (typeof photo !== 'string' || !/^data:image\/[a-z+.-]+;base64,/i.test(photo) || photo.length > MAX_PHOTO_CHARS)) {
       throw new ValidationError('That photo could not be used. Try another one.');
     }
-    // The estimate is based on the landlord's own price list when an item fits.
-    const priceItems = db.prices.filter((p) => p.ownerId === t.landlordId);
-    const result = await triage.classify({ title, description, room, photo, priceItems, currency: t.currency });
+    // The estimate is based on the landlord's own price list when an item fits, in this tenancy's currency only.
+    const priceItems = db.prices.filter((p) => p.ownerId === t.landlordId && p.currency === t.currency);
+    const result = await triage.classify({ title, description, room, photo, priceItems, currency: t.currency, country: t.country });
     const rec: Db['issues'][number] = {
       id: `is-${db.nextIssueId++}`, tenancyId: t.id, room, title, description, photo,
       createdAt: new Date().toISOString(), status: 'NEW', reporterId: actor.userId, triage: result, readByLandlord: false,
@@ -1231,7 +1242,10 @@ export const mockApi: Api = {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name || name.length > 60) throw new ValidationError('Enter a name (up to 60 characters).');
     if (!TRADES.includes(input.trade)) throw new ValidationError('Choose what this person does.');
-    const country: Country = input.country ?? landlordCountry(actor.userId);
+    const existing = input.id === undefined ? undefined : db.contacts.find((x) => x.id === input.id && x.ownerId === actor.userId);
+    if (input.id !== undefined && !existing) throw new NotFoundError();
+    // An edit keeps the contact's saved country unless a new one is given.
+    const country: Country = input.country ?? existing?.country ?? landlordCountry(actor.userId);
     if (!isCountry(country)) throw new ValidationError('Choose India or the United States.');
     const phone = normalizePhone(input.phone, country);
     if (!phone) {
@@ -1241,12 +1255,10 @@ export const mockApi: Api = {
           : 'Enter an Indian mobile number (10 digits starting 6 to 9) or a landline with its STD code.',
       );
     }
-    if (input.id !== undefined) {
-      const c = db.contacts.find((x) => x.id === input.id && x.ownerId === actor.userId);
-      if (!c) throw new NotFoundError();
-      Object.assign(c, { name, trade: input.trade, phone, country });
+    if (existing) {
+      Object.assign(existing, { name, trade: input.trade, phone, country });
       commit();
-      return pubContact(c);
+      return pubContact(existing);
     }
     const rec: ContactRec = { id: `c-${db.nextContactId++}`, ownerId: actor.userId, name, trade: input.trade, phone, country };
     db.contacts.push(rec);

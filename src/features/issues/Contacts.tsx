@@ -4,16 +4,21 @@ import { AsyncView } from '../../components/AsyncView';
 import { EmptyState } from '../../components/EmptyState';
 import { IconTile } from '../../components/IconTile';
 import { Modal } from '../../components/Modal';
-import { api, formatPhone, type Contact } from '../../lib/api';
+import { api, formatPhone, type Contact, type Country } from '../../lib/api';
+import { COUNTRIES, COUNTRY_LABEL } from '../../lib/region';
 import { useRole } from '../../lib/role';
 import { TRADES, TRADE_LABEL, type Trade } from '../../lib/triage';
 import { useLive } from '../../lib/useLive';
 import { saveToPhone } from './saveToPhone';
-import { telHref } from './links';
+import { CONTACT_PLACEHOLDER, telHref } from './links';
 
 export function Contacts() {
   const { actor } = useRole();
-  const { state, retry } = useLive(() => api.listContacts(actor), actor.userId);
+  const { state, retry } = useLive(async () => {
+    const [list, tenancies] = await Promise.all([api.listContacts(actor), api.listTenancies(actor)]);
+    // New contacts start in the landlord's market: that of their first tenancy.
+    return { list, country: tenancies[0]?.country ?? ('IN' as Country) };
+  }, actor.userId);
   return (
     <>
       <div className="page-head">
@@ -22,14 +27,14 @@ export function Contacts() {
           <h1>Service contacts</h1>
         </div>
       </div>
-      <AsyncView state={state} retry={retry}>{(list) => <ContactsBody initial={list} />}</AsyncView>
+      <AsyncView state={state} retry={retry}>{(d) => <ContactsBody initial={d.list} defaultCountry={d.country} />}</AsyncView>
     </>
   );
 }
 
 type Editing = { kind: 'add' } | { kind: 'edit'; contact: Contact } | null;
 
-export function ContactsBody({ initial }: { initial: Contact[] }) {
+export function ContactsBody({ initial, defaultCountry = 'IN' }: { initial: Contact[]; defaultCountry?: Country }) {
   const { actor } = useRole();
   const [contacts, setContacts] = useState(initial);
   // The list is live: when a fresh one arrives (another tab, a contact added from an issue) it replaces ours.
@@ -126,6 +131,7 @@ export function ContactsBody({ initial }: { initial: Contact[] }) {
         <ContactForm
           key={editing.kind === 'edit' ? editing.contact.id : 'new'}
           contact={editing.kind === 'edit' ? editing.contact : null}
+          defaultCountry={defaultCountry}
           onClose={() => setEditing(null)}
           onSaved={saved}
         />
@@ -134,10 +140,18 @@ export function ContactsBody({ initial }: { initial: Contact[] }) {
   );
 }
 
-function ContactForm({ contact, onClose, onSaved }: { contact: Contact | null; onClose: () => void; onSaved: (c: Contact) => void }) {
+interface FormProps {
+  contact: Contact | null;
+  defaultCountry: Country;
+  onClose: () => void;
+  onSaved: (c: Contact) => void;
+}
+
+function ContactForm({ contact, defaultCountry, onClose, onSaved }: FormProps) {
   const { actor } = useRole();
   const [name, setName] = useState(contact?.name ?? '');
   const [trade, setTrade] = useState<Trade>(contact?.trade ?? 'plumber');
+  const [country, setCountry] = useState<Country>(contact?.country ?? defaultCountry);
   const [phone, setPhone] = useState(contact ? formatPhone(contact.phone) : '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -147,7 +161,7 @@ function ContactForm({ contact, onClose, onSaved }: { contact: Contact | null; o
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api.saveContact(actor, { ...(contact ? { id: contact.id } : {}), name, trade, phone }));
+      onSaved(await api.saveContact(actor, { ...(contact ? { id: contact.id } : {}), name, trade, phone, country }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setBusy(false);
@@ -159,7 +173,7 @@ function ContactForm({ contact, onClose, onSaved }: { contact: Contact | null; o
       <form className="stack" onSubmit={(e) => void submit(e)} noValidate>
         <div>
           <label htmlFor="ct-name">Name</label>
-          <input id="ct-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Suresh Kulkarni" autoComplete="off" />
+          <input id="ct-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder={CONTACT_PLACEHOLDER[country].name} autoComplete="off" />
         </div>
         <div>
           <label htmlFor="ct-trade">What they do</label>
@@ -168,8 +182,14 @@ function ContactForm({ contact, onClose, onSaved }: { contact: Contact | null; o
           </select>
         </div>
         <div>
+          <label htmlFor="ct-country">Country</label>
+          <select id="ct-country" value={country} onChange={(e) => setCountry(e.target.value as Country)}>
+            {COUNTRIES.map((c) => <option key={c} value={c}>{COUNTRY_LABEL[c]}</option>)}
+          </select>
+        </div>
+        <div>
           <label htmlFor="ct-phone">Phone</label>
-          <input id="ct-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98450 01234" autoComplete="off" />
+          <input id="ct-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={CONTACT_PLACEHOLDER[country].phone} autoComplete="off" />
         </div>
         {error && <p role="alert" className="form-error">{error}</p>}
         <div className="btn-row">

@@ -2,19 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { eventSummary, latestEvent, relativeTime } from '../features/issues/IssueBits';
-import { api, type Issue } from '../lib/api';
+import { api, type Issue, type Tenancy } from '../lib/api';
 import { useRole } from '../lib/role';
 import { useLive, useNow } from '../lib/useLive';
 
 const SHOWN = 5;
 
 /** What the viewer has not opened yet: landlord = issues they have not read, tenant = issues with a landlord update. */
-function loadBell(actorRole: 'landlord' | 'tenant', load: () => Promise<[number, Issue[]]>) {
-  return load().then(([n, issues]) => {
+function loadBell(actorRole: 'landlord' | 'tenant', load: () => Promise<[number, Issue[], Tenancy[]]>) {
+  return load().then(([n, issues, tenancies]) => {
     const unread = issues
       .filter((i) => (actorRole === 'landlord' ? !i.readByLandlord : !i.readByTenant))
       .sort((a, b) => (latestEvent(b)?.at ?? b.createdAt).localeCompare(latestEvent(a)?.at ?? a.createdAt));
-    return { n, items: unread.slice(0, SHOWN) };
+    const markets = new Map(tenancies.map((t) => [t.id, t.country]));
+    return { n, items: unread.slice(0, SHOWN), markets };
   });
 }
 
@@ -24,7 +25,7 @@ export function NotificationBell() {
   const { pathname } = useLocation();
   const now = useNow();
   const { state } = useLive(
-    () => loadBell(role, async () => [await api.unreadIssueCount(actor), await api.listIssues(actor)]),
+    () => loadBell(role, async () => [await api.unreadIssueCount(actor), await api.listIssues(actor), await api.listTenancies(actor)]),
     actor.userId,
   );
   const n = state.status === 'ready' ? state.data.n : 0;
@@ -90,7 +91,7 @@ export function NotificationBell() {
                       <span className="bell-item__text">
                         <strong>{i.title}</strong>
                         {e && <span className="small">{eventSummary(e)}</span>}
-                        <span className="muted small">{relativeTime(e?.at ?? i.createdAt, now)}</span>
+                        <span className="muted small">{relativeTime(e?.at ?? i.createdAt, now, state.status === 'ready' ? state.data.markets.get(i.tenancyId) : undefined)}</span>
                       </span>
                     </Link>
                   </li>

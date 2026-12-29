@@ -11,9 +11,13 @@ export type ErrorCode =
   | 'CONFLICT'
   | 'VALIDATION'
   | 'PAYLOAD_TOO_LARGE'
+  | 'RATE_LIMITED'
+  | 'UNAVAILABLE'
   | 'INTERNAL';
 
-const STATUS: Record<ErrorCode, 401 | 403 | 404 | 409 | 400 | 413 | 500> = {
+type Status = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503;
+
+const STATUS: Record<ErrorCode, Status> = {
   UNAUTHORIZED: 401,
   NO_PROFILE: 403,
   FORBIDDEN: 403,
@@ -21,6 +25,8 @@ const STATUS: Record<ErrorCode, 401 | 403 | 404 | 409 | 400 | 413 | 500> = {
   CONFLICT: 409,
   VALIDATION: 400,
   PAYLOAD_TOO_LARGE: 413,
+  RATE_LIMITED: 429,
+  UNAVAILABLE: 503,
   INTERNAL: 500,
 };
 
@@ -31,7 +37,7 @@ export class HttpError extends Error {
     this.name = 'HttpError';
     this.code = code;
   }
-  get status(): 401 | 403 | 404 | 409 | 400 | 413 | 500 {
+  get status(): Status {
     return STATUS[this.code];
   }
 }

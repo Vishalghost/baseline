@@ -3,7 +3,7 @@ import { MessageCircle, Phone, UserCheck, UserPlus } from 'lucide-react';
 import { api, formatPhone, ISSUE_STATUS_ORDER, type Contact, type Issue, type Tenancy } from '../../lib/api';
 import { useRole } from '../../lib/role';
 import { TRADE_LABEL, callPhrase } from '../../lib/triage';
-import { issueMessage, matchingContacts, telHref, whatsappHref } from './links';
+import { CONTACT_PLACEHOLDER, issueMessage, matchingContacts, telHref, whatsappHref } from './links';
 
 /** Landlord only. Call or WhatsApp the contact for the trade this issue needs, or add one right here. */
 export function FixerCard({ issue, tenancy, contacts }: { issue: Issue; tenancy: Tenancy; contacts: Contact[] }) {
@@ -32,7 +32,7 @@ export function FixerCard({ issue, tenancy, contacts }: { issue: Issue; tenancy:
     <section className="card stack" aria-labelledby="fix-h">
       <h2 id="fix-h">Call {callPhrase(trade)}</h2>
       {matches.length === 0 ? (
-        <AddFixerForm issue={issue} onSaved={(c) => setJustAdded(c.id)} />
+        <AddFixerForm issue={issue} country={tenancy.country} onSaved={(c) => setJustAdded(c.id)} />
       ) : (
         <>
           {added && (
@@ -75,7 +75,7 @@ export function FixerCard({ issue, tenancy, contacts }: { issue: Issue; tenancy:
 }
 
 /** Name and phone for the trade this issue needs. The contact is saved for next time too. */
-function AddFixerForm({ issue, onSaved }: { issue: Issue; onSaved: (c: Contact) => void }) {
+function AddFixerForm({ issue, country, onSaved }: { issue: Issue; country: Tenancy['country']; onSaved: (c: Contact) => void }) {
   const { actor } = useRole();
   const trade = issue.triage.trade;
   const [name, setName] = useState('');
@@ -89,7 +89,7 @@ function AddFixerForm({ issue, onSaved }: { issue: Issue; onSaved: (c: Contact) 
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api.saveContact(actor, { name, trade, phone }));
+      onSaved(await api.saveContact(actor, { name, trade, phone, country }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save that contact.');
       setBusy(false);
@@ -101,11 +101,11 @@ function AddFixerForm({ issue, onSaved }: { issue: Issue; onSaved: (c: Contact) 
       <p className="muted">You have no {TRADE_LABEL[trade].toLowerCase()} saved yet. Add one and call them from here.</p>
       <div>
         <label htmlFor="fx-name">Name</label>
-        <input id="fx-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder="Suresh Kulkarni" />
+        <input id="fx-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder={CONTACT_PLACEHOLDER[country].name} />
       </div>
       <div>
         <label htmlFor="fx-phone">Phone</label>
-        <input id="fx-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" placeholder="98450 01234" />
+        <input id="fx-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" placeholder={CONTACT_PLACEHOLDER[country].phone} />
       </div>
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="btn-row">

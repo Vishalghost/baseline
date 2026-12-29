@@ -7,7 +7,7 @@ import { EvidencePair } from '../../components/EvidencePair';
 import { api, type Currency, type ReportData, type ReportItem } from '../../lib/api';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useRole } from '../../lib/role';
-import { useAsync } from '../../lib/useAsync';
+import { useLive } from '../../lib/useLive';
 
 const VERDICT = {
   DAMAGE: 'damage',
@@ -43,7 +43,7 @@ function ReportCard({ item, currency, canDispute, onChange }: { item: ReportItem
         <h2>{item.room}: {item.feature}</h2>
         {item.disputed && <span className="badge badge--warn">Disputed</span>}
       </div>
-      <EvidencePair title={name} scene={item.scene} moveInAt={item.moveInAt} moveOutAt={item.moveOutAt} />
+      <EvidencePair title={name} scene={item.scene} moveInAt={item.moveInAt} moveOutAt={item.moveOutAt} market={currency} />
       <p className="charge-line">
         {item.priceLabel} · Charge: <span className="amount num">{formatMoney(item.amountCents, currency)}</span>
       </p>
@@ -120,7 +120,7 @@ export function Report() {
 
 function ReportView({ id }: { id: string }) {
   const { actor } = useRole();
-  const { state, retry } = useAsync(() => api.getReport(actor, id), `${id}:${actor.userId}`);
+  const { state, retry } = useLive(() => api.getReport(actor, id), `${id}:${actor.userId}`);
   return (
     <div className="stack">
       <AsyncView state={state} retry={retry}>
@@ -157,7 +157,7 @@ export function ReportBody({ report, id }: { report: ReportData; id: string }) {
     <>
       <div className="page-head">
         <div>
-          <p className="eyebrow">Issued {formatDate(report.issuedAt)}</p>
+          <p className="eyebrow">Issued {formatDate(report.issuedAt, currency)}</p>
           <h1>Move-out report</h1>
         </div>
         <Link className="back-link" to={`/tenancies/${id}`}><ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" /> Back to tenancy</Link>

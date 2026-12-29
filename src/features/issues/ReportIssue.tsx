@@ -66,7 +66,7 @@ function ReportForm({ tenancy }: { tenancy: Tenancy }) {
     }
   };
 
-  if (sent) return <Sent issue={sent} onAnother={() => {
+  if (sent) return <Sent issue={sent} country={tenancy.country} onAnother={() => {
     setSent(null);
     setBusy(false);
     setRoom('');
@@ -140,8 +140,8 @@ function ReportForm({ tenancy }: { tenancy: Tenancy }) {
 }
 
 /** The confirmation. A tenant sees the category and where it stands, never the landlord's estimate. */
-function Sent({ issue, onAnother }: { issue: Issue; onAnother: () => void }) {
-  const tip = safetyTip(issue.triage);
+function Sent({ issue, country, onAnother }: { issue: Issue; country: Tenancy['country']; onAnother: () => void }) {
+  const tip = safetyTip(issue.triage, country);
   return (
     <div className="stack narrow">
       <div className="card stack" role="status">

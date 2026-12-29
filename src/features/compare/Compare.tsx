@@ -250,14 +250,14 @@ function CompareBody({ tenancy: t }: { tenancy: Tenancy }) {
                   {render(items.before, beforeUrls, idx, 'moveIn')}
                   <figcaption>
                     <span className="evidence__label">Move-in</span>
-                    {mIn?.capturedAt && <time dateTime={mIn.capturedAt}>{formatDateTime(mIn.capturedAt)}</time>}
+                    {mIn?.capturedAt && <time dateTime={mIn.capturedAt}>{formatDateTime(mIn.capturedAt, t.country)}</time>}
                   </figcaption>
                 </figure>
                 <figure className="evidence__frame">
                   {render(items.after, afterUrls, idx, 'moveOut')}
                   <figcaption>
                     <span className="evidence__label evidence__label--out">Move-out</span>
-                    {mOut?.capturedAt && <time dateTime={mOut.capturedAt}>{formatDateTime(mOut.capturedAt)}</time>}
+                    {mOut?.capturedAt && <time dateTime={mOut.capturedAt}>{formatDateTime(mOut.capturedAt, t.country)}</time>}
                   </figcaption>
                 </figure>
               </div>

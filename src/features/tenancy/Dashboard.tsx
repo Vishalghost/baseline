@@ -112,7 +112,7 @@ export function Dashboard() {
                   );
                 })}
               </ul>
-              {!landlord && <RecentIssues issues={issues} />}
+              {!landlord && <RecentIssues issues={issues} tenancies={tenancies} />}
             </div>
           )
         }
@@ -137,14 +137,14 @@ function NeedsAttention({ issues, tenancies }: { issues: Issue[]; tenancies: Ten
       </div>
       <ul className="list list--tight">
         {open.slice(0, 4).map((i) => (
-          <IssueRow key={i.id} issue={i} landlord where={where.get(i.tenancyId)} />
+          <IssueRow key={i.id} issue={i} landlord where={where.get(i.tenancyId)} market={tenancies.find((t) => t.id === i.tenancyId)?.country} />
         ))}
       </ul>
     </section>
   );
 }
 
-function RecentIssues({ issues }: { issues: Issue[] }) {
+function RecentIssues({ issues, tenancies }: { issues: Issue[]; tenancies: Tenancy[] }) {
   if (issues.length === 0) return null;
   return (
     <section className="card" aria-labelledby="recent-h">
@@ -153,7 +153,7 @@ function RecentIssues({ issues }: { issues: Issue[] }) {
         <Link to="/issues">See all</Link>
       </div>
       <ul className="list list--tight">
-        {issues.slice(0, 3).map((i) => <IssueRow key={i.id} issue={i} landlord={false} />)}
+        {issues.slice(0, 3).map((i) => <IssueRow key={i.id} issue={i} landlord={false} market={tenancies.find((t) => t.id === i.tenancyId)?.country} />)}
       </ul>
     </section>
   );

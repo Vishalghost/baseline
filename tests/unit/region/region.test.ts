@@ -146,11 +146,13 @@ describe('formatting', () => {
 describe('getHomeContacts', () => {
   it('gives the tenant the landlord and the national emergency number, never fixers', async () => {
     const h = await api.getHomeContacts(rohan, 't-1');
-    expect(h).toEqual({ landlord: { name: 'Ananya Rao', phone: '+919845012345' }, country: 'IN', emergency: [{ label: expect.any(String), number: '112' }] });
+    expect(h.landlord).toEqual({ name: 'Ananya Rao', phone: '+919845012345' });
+    expect(h.country).toBe('IN');
+    expect(h.emergency.map((e) => e.number)).toEqual(['112', '100', '101', '108', '1091', '181', '1906']);
     const us = await api.getHomeContacts(jordan, 't-6');
     expect(us.country).toBe('US');
     expect(us.landlord).toEqual({ name: 'Maria Alvarez', phone: '+15125550134' });
-    expect(us.emergency.map((e) => e.number)).toEqual(['911']);
+    expect(us.emergency.map((e) => e.number)).toEqual(['911', '988', '1-800-222-1222']);
     const text = JSON.stringify(us);
     for (const c of await api.listContacts(maria)) expect(text).not.toContain(c.phone);
   });

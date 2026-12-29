@@ -11,6 +11,9 @@ import { NotFound } from './features/NotFound';
 import { PriceList } from './features/pricing/PriceList';
 import { Report } from './features/report/Report';
 import { Review } from './features/review/Review';
+import { AgreementBuilder } from './features/agreements/AgreementBuilder';
+import { Emergency } from './features/emergency/Emergency';
+import { Help } from './features/help/Help';
 import { Dashboard } from './features/tenancy/Dashboard';
 import { TenancyDetail } from './features/tenancy/TenancyDetail';
 
@@ -66,6 +69,23 @@ export function App() {
             }
           />
           <Route path="tenancies/:id/report" element={<Report />} />
+          <Route
+            path="tenancies/:id/agreement"
+            element={
+              <RequireRole role="landlord" title="Draft rental agreement" backTo="/dashboard">
+                <AgreementBuilder />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="emergency"
+            element={
+              <RequireRole role="tenant" title="Emergency contacts">
+                <Emergency />
+              </RequireRole>
+            }
+          />
+          <Route path="help" element={<Help />} />
           <Route
             path="price-list"
             element={

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, FileText, Home, MessageSquare, Plus, Wrench } from 'lucide-react';
+import { ArrowRight, FileText, Home, MessageSquare, Plus, ShieldAlert, Wrench } from 'lucide-react';
 import { StatusChip, eventSummary, isOpen, relativeTime } from '../features/issues/IssueBits';
 import type { Issue, Tenancy } from '../lib/api';
 import { useNow } from '../lib/useLive';
@@ -61,7 +61,7 @@ export function YourHome({ tenancy, issues, showAddress = true }: Props) {
             <>
               <p>{eventSummary(update.e)}</p>
               <p className="muted small">
-                On <Link to={`/issues/${update.issue.id}`}>{update.issue.title}</Link> · {relativeTime(update.e.at, now)}
+                On <Link to={`/issues/${update.issue.id}`}>{update.issue.title}</Link> · {relativeTime(update.e.at, now, tenancy.country)}
               </p>
             </>
           ) : (
@@ -83,6 +83,10 @@ export function YourHome({ tenancy, issues, showAddress = true }: Props) {
           )}
         </div>
       </div>
+      <p className="home__foot">
+        <Link to="/emergency"><ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" /> Emergency contacts</Link>
+        <span className="muted small"> Your landlord's number and the national emergency numbers.</span>
+      </p>
     </section>
   );
 }

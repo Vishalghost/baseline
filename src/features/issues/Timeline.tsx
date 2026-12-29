@@ -1,5 +1,5 @@
 import { Check, CircleDot, Flag, MessageSquare, ThumbsUp, Wrench, type LucideIcon } from 'lucide-react';
-import type { IssueEvent, IssueStatus } from '../../lib/api';
+import type { Country, IssueEvent, IssueStatus } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useNow } from '../../lib/useLive';
 import { STATUS_LABEL, StatusChip, fixerLine, relativeTime } from './IssueBits';
@@ -21,7 +21,7 @@ function iconFor(e: IssueEvent): LucideIcon {
  * The issue's history, oldest first: the report, each status change (with the note and the named fixer) and
  * the messages between landlord and tenant. Messages are chat bubbles; the viewer's own sit on the right.
  */
-export function Timeline({ events, viewer }: { events: IssueEvent[]; viewer: 'landlord' | 'tenant' }) {
+export function Timeline({ events, viewer, market }: { events: IssueEvent[]; viewer: 'landlord' | 'tenant'; market?: Country }) {
   const now = useNow();
   return (
     <ol className="timeline" aria-label="Activity timeline" aria-live="polite" aria-relevant="additions">
@@ -39,7 +39,7 @@ export function Timeline({ events, viewer }: { events: IssueEvent[]; viewer: 'la
                 <strong>{who}</strong>
                 <span className="muted">
                   {' · '}
-                  <time dateTime={e.at} title={formatDateTime(e.at)}>{relativeTime(e.at, now)}</time>
+                  <time dateTime={e.at} title={formatDateTime(e.at, market)}>{relativeTime(e.at, now, market)}</time>
                 </span>
               </p>
               {e.kind === 'REPORTED' && <p className="timeline__text">Reported the problem.</p>}
