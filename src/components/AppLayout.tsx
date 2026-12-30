@@ -3,6 +3,7 @@ import { NavLink, Link, Outlet, matchPath, useLocation, useNavigate } from 'reac
 import { ArrowRight, HardDrive, LogOut, RotateCcw, ScrollText, TriangleAlert } from 'lucide-react';
 import { DEMO_REGION_HOME, DEMO_REGION_PROFILES } from '../domain/actor';
 import { otherRole } from '../domain/roles';
+import { isGen3 } from '../features/auth/backendMode';
 import { resetDemoData } from '../lib/api';
 import { useRole } from '../lib/role';
 import { useStorageStatus } from '../lib/useLive';
@@ -27,15 +28,20 @@ const TITLES: [string, string][] = [
   ['/tenancies/:id/agreement', 'Draft rental agreement'],
   ['/emergency', 'Emergency contacts'],
   ['/help', 'Help'],
+  ['/complete-profile', 'Complete your profile'],
 ];
 
 export function titleFor(pathname: string): string {
-  const hit = TITLES.find(([pattern]) => matchPath({ path: pattern, end: true }, pathname));
+  // The profile page only exists on the real backend.
+  const hit = TITLES.find(([pattern]) => (pattern !== '/complete-profile' || isGen3()) && matchPath({ path: pattern, end: true }, pathname));
   return hit ? `${hit[1]} · Baseline` : 'Page not found · Baseline';
 }
 
 export function AppLayout() {
-  const { role, region, signedIn, profile, signInDemo, signOut } = useRole();
+  const { role, region, signedIn, profile, signInDemo, signOut, account } = useRole();
+  // On the real backend "not signed in" is not the same as signed out: the session may still be loading, or
+  // the person may be signed in without a profile. Neither should be offered "Sign in".
+  const offerSignIn = !account || (account.state.status !== 'loading' && account.state.status !== 'needs-profile');
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const mainRef = useRef<HTMLElement>(null);
@@ -120,14 +126,14 @@ export function AppLayout() {
                 </button>
               </div>
             </>
-          ) : (
+          ) : offerSignIn && (
             <nav className="nav nav--end" aria-label="Primary">
               <Link className="btn btn--secondary btn--sm" to="/sign-in">Sign in</Link>
             </nav>
           )}
         </div>
       </header>
-      {signedIn && (
+      {signedIn && !account && (
         <div className="demo-bar">
           <div className="demo-bar__inner">
             <span>
@@ -157,6 +163,7 @@ export function AppLayout() {
         </div>
       )}
       <main id="main" ref={mainRef} className="app-main" tabIndex={-1}>
+        {account?.signOutFailed && <p role="alert" className="form-error">Could not sign you out. Check your connection and try again.</p>}
         <Outlet />
       </main>
       <footer className="app-footer">

@@ -49,7 +49,31 @@ Write-Plan -Title "Budget for account $account" `
     -Costs @('A basic alert-only budget. See https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/',
              'It does not stop spending. It only emails you.')
 
+# Read-only check, run only with -Apply: does this budget already exist?
+#   exit 0                 -> it exists (returns $true)
+#   NotFoundException      -> it does not exist (returns $false)
+#   anything else          -> throws. An unknown error is never treated as "does not exist".
+# Budgets is a global service, so the call goes to us-east-1, the same region create-budget uses.
+# Same capture approach as Confirm-Replace in s3-bucket.ps1.
+function Test-BudgetExists([string]$account, [string]$budgetName, [string]$awsProfile) {
+    $awsArgs = @('budgets', 'describe-budget', '--account-id', $account, '--budget-name', $budgetName, '--region', 'us-east-1')
+    if ($awsProfile) { $awsArgs += @('--profile', $awsProfile) }
+    $global:LASTEXITCODE = $null
+    $ErrorActionPreference = 'Continue'   # a native command's stderr must not throw here; the exit code is checked
+    $out = & aws @awsArgs 2>&1
+    $exit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($exit -eq 0) { return $true }
+    if (($out | Out-String) -match 'NotFoundException') { return $false }
+    throw "Could not check whether budget '$budgetName' exists in account $account, so nothing was changed: $($out | Out-String)"
+}
+
 if ($Apply) {
+    if (Test-BudgetExists -account $account -budgetName $budgetName -awsProfile $AwsProfile) {
+        Write-Host "Budget '$budgetName' already exists in account ${account}. Nothing was changed." -ForegroundColor Yellow
+        Write-Host 'Edit or delete it in the AWS Billing console (Budgets).'
+        return
+    }
     if (-not (Confirm-Yes "Create budget '$budgetName' in account ${account}?")) { return }
 } else {
     Write-Host 'Dry run: nothing will be created. Add -Apply to create it.' -ForegroundColor Yellow

@@ -52,7 +52,7 @@ describe('N3 a seal is always possible for any state the server allowed', () => 
     const h = seeded();
     const insp = h.store.inspections.find((i) => i.tenancy_id === T1 && i.kind === 'MOVE_OUT')!;
     const ask = async (count: number) =>
-      (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, count, size: 1000 } })).json as { key: string }[];
+      (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: Array(count).fill(1000) } })).json as { key: string }[];
     const all = [...(await ask(60)), ...(await ask(5))];
     for (const u of all) h.storage.put(u.key, 1000);
     const seal = (extra: object) => h.call('POST', `/api/inspections/${insp.id}/seal`, { as: ids.ananya, body: { rooms: ['K'], ...extra } });

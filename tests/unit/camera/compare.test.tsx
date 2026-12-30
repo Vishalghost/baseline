@@ -23,7 +23,7 @@ function renderCompare(id: string) {
 
 /** Frames are only shown for sealed inspections, so seal t-5's open move-out first. */
 async function sealT5MoveOut() {
-  await api.requestUploadUrls(DEMO_ACTORS.landlord, 'i-out5', 1);
+  await api.requestUploadUrls(DEMO_ACTORS.landlord, 'i-out5', [1]);
   await api.sealInspection(DEMO_ACTORS.landlord, 'i-out5', { rooms: ['Garage'] });
 }
 

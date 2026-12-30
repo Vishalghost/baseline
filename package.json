@@ -14,7 +14,8 @@
     "typecheck": "tsc -b --noEmit",
     "typecheck:gen3": "tsc -p tsconfig.gen3.json --noEmit",
     "dev:api": "tsx --env-file-if-exists=.env.local server/main.ts",
-    "rls:smoke": "node scripts/rls-smoke.mjs"
+    "rls:smoke": "node scripts/rls-smoke.mjs",
+    "api:smoke": "node scripts/local/api-smoke.mjs"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.168",

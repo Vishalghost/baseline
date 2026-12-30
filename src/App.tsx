@@ -2,6 +2,8 @@ import { Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
 import { RequireAuth } from './components/RequireAuth';
 import { RequireRole } from './components/RequireRole';
+import { isGen3 } from './features/auth/backendMode';
+import { CompleteProfile } from './features/auth/CompleteProfile';
 import { SignIn } from './features/auth/SignIn';
 import { Capture } from './features/inspection/Capture';
 import { Compare } from './features/compare/Compare';
@@ -23,6 +25,7 @@ export function App() {
       <Route element={<AppLayout />}>
         <Route index element={<Landing />} />
         <Route path="sign-in" element={<SignIn />} />
+        {isGen3() && <Route path="complete-profile" element={<CompleteProfile />} />}
         <Route element={<RequireAuth />}>
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="tenancies/:id" element={<TenancyDetail />} />

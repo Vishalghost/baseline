@@ -9,7 +9,7 @@
       "backend": {
         "auth": {
           "appName": "Baseline",
-          "emailAndPassword": { "enabled": true, "minPasswordLength": 10 }
+          "emailAndPassword": { "enabled": true, "minPasswordLength": 10, "requireEmailVerification": true }
         }
       }
     },
@@ -20,9 +20,10 @@
       "appName": "Baseline",
       "emailAndPassword": {
         "enabled": true,
-        "minPasswordLength": 10
-        // Email verification is off for now: the shared sender is capped at 100 emails a day on the Basic plan.
-        // Turn on "requireEmailVerification": true before real users arrive (open decision in docs/backend.md).
+        "minPasswordLength": 10,
+        // Email verification is on: sign-up returns no session until the emailed link is opened. The shared
+        // sender is limited to 100 auth emails per account, Region and UTC day; past that none go out.
+        "requireEmailVerification": true
       },
       // The dev server's own origins. The deployed site's origin is trusted automatically.
       "trustedOrigins": ["http://localhost:5173", "http://127.0.0.1:5173"]

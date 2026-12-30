@@ -146,26 +146,26 @@ describe('api: inspections and invites', () => {
   it('runs create, upload, seal, and enforces the 60 frame cap', async () => {
     const insp = await api.createInspection(vikram, 't-4', 'MOVE_OUT');
     expect(insp.id).toBe('i-out4');
-    const urls = await api.requestUploadUrls(vikram, insp.id, 50);
+    const urls = await api.requestUploadUrls(vikram, insp.id, Array(50).fill(1));
     expect(urls).toHaveLength(50);
-    await expect(api.requestUploadUrls(vikram, insp.id, 11)).rejects.toBeInstanceOf(ValidationError);
+    await expect(api.requestUploadUrls(vikram, insp.id, Array(11).fill(1))).rejects.toBeInstanceOf(ValidationError);
     const sealed = await api.sealInspection(vikram, insp.id, { rooms: ['Kitchen'] });
     expect(sealed).toMatchObject({ frameCount: 50, rooms: ['Kitchen'] });
     expect(sealed.capturedAt).not.toBeNull();
-    await expect(api.requestUploadUrls(vikram, insp.id, 1)).rejects.toBeInstanceOf(ConflictError);
+    await expect(api.requestUploadUrls(vikram, insp.id, [1])).rejects.toBeInstanceOf(ConflictError);
     await expect(api.sealInspection(vikram, insp.id, { rooms: ['Kitchen'] })).rejects.toBeInstanceOf(ConflictError);
   });
 
   it('limits uploads and sealing to the recorder, and hides inspections from outsiders', async () => {
     const insp = await api.createInspection(vikram, 't-4', 'MOVE_OUT');
-    await expect(api.requestUploadUrls(imran, insp.id, 1)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(api.requestUploadUrls(tenant, insp.id, 1)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(api.requestUploadUrls(imran, insp.id, [1])).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(api.requestUploadUrls(tenant, insp.id, [1])).rejects.toBeInstanceOf(ForbiddenError);
     await expect(api.sealInspection(vikram, insp.id, { rooms: ['Kitchen'] })).rejects.toBeInstanceOf(ValidationError);
   });
 
   it('validates rooms and needs at least one frame when sealing', async () => {
     const insp = await api.createInspection(vikram, 't-4', 'MOVE_OUT');
-    await api.requestUploadUrls(vikram, insp.id, 3);
+    await api.requestUploadUrls(vikram, insp.id, [1, 1, 1]);
     const bad = [[], [''], ['  '], ['Kitchen', 'Kitchen'], Array.from({ length: 21 }, (_, n) => `Room ${n}`)];
     for (const rooms of bad) {
       await expect(api.sealInspection(vikram, insp.id, { rooms })).rejects.toBeInstanceOf(ValidationError);

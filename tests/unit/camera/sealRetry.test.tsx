@@ -58,6 +58,6 @@ describe('Capture seal retry', () => {
     await addPhotoAndReview();
     await user.click(screen.getByRole('button', { name: /Finish and seal/ }));
     expect(await screen.findByText(/inspection sealed/)).toBeInTheDocument();
-    expect(request.mock.calls.map((c) => c[2])).toEqual([1, 1]);
+    expect(request.mock.calls.map((c) => c[2].length)).toEqual([1, 1]);
   });
 });

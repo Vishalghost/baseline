@@ -16,6 +16,11 @@ export interface UploadOptions {
   /** Base backoff in ms (doubles per retry). Default 500. */
   backoffMs?: number;
   signal?: AbortSignal;
+  /**
+   * Treat HTTP 412 as success. Only for write-once URLs (If-None-Match: *) whose key was made for this blob
+   * alone, where "already exists" means an earlier attempt arrived and its response was lost.
+   */
+  existsIsSuccess?: boolean;
   /** fetch has no upload progress events: called with (0,total) at start and (total,total) on success. */
   onProgress?: (loaded: number, total: number) => void;
   onRetry?: (attempt: number, reason: string) => void;
@@ -89,7 +94,7 @@ export async function uploadBlob(blob: Blob, target: UploadTarget, opts: UploadO
     }
     try {
       const res = await doFetch(target.url, { ...buildRequest(blob, target), signal: opts.signal ?? null });
-      if (res.ok) {
+      if (res.ok || (res.status === 412 && opts.existsIsSuccess)) {
         opts.onProgress?.(total, total);
         return;
       }

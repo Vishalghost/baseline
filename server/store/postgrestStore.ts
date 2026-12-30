@@ -109,11 +109,26 @@ export function createPostgrestStore(db: Backend): Store {
     },
 
     async sealInspection(id, input) {
-      const res = (await db.rpc('seal_inspection', { p_id: id, p_rooms: input.rooms, p_keep: input.keepIds, p_at: input.at })) as Result<string[] | null>;
+      const res = (await db.rpc('seal_inspection', {
+        p_id: id, p_rooms: input.rooms, p_keep: input.keepIds, p_at: input.at, p_frame_rooms: input.frameRooms ?? null,
+      })) as Result<string[] | null>;
       const removed = ok('sealInspection', res);
-      if (removed === null || removed === undefined) return null;
-      const inspection = must('sealInspection', await db.from('inspections').select('*').eq('id', id).single()) as unknown as InspectionRow;
-      return { inspection, removedKeys: removed };
+      // The seal has committed by now. Do not add a read here: a failed one would report a committed seal as an
+      // error and lose the removed keys.
+      return removed === null || removed === undefined ? null : { removedKeys: removed };
+    },
+
+    async claimOrphanSweep(id, at, sealedBefore) {
+      // A single UPDATE: of two parallel requests only one finds the column still null.
+      const rows = ok(
+        'claimOrphanSweep',
+        await db.from('inspections').update({ orphans_swept_at: at }).eq('id', id).is('orphans_swept_at', null).lt('captured_at', sealedBefore).select('id'),
+      );
+      return (rows?.length ?? 0) > 0;
+    },
+
+    async releaseOrphanSweep(id, at) {
+      ok('releaseOrphanSweep', await db.from('inspections').update({ orphans_swept_at: null }).eq('id', id).eq('orphans_swept_at', at));
     },
 
     async insertFrames(rows) {
@@ -126,7 +141,15 @@ export function createPostgrestStore(db: Backend): Store {
     },
 
     async listFrames(inspectionId) {
-      return (ok('listFrames', await db.from('frames').select('*').eq('inspection_id', inspectionId).order('created_at').order('id')) ?? []) as unknown as FrameRow[];
+      // Up to 300 rows. The Data API may cap a response, so page until the exact count is in: a short read here would
+      // make a seal refuse, or drop, frames that exist.
+      const rows: FrameRow[] = [];
+      for (;;) {
+        const res = await db.from('frames').select('*', { count: 'exact' }).eq('inspection_id', inspectionId).order('created_at').order('id').range(rows.length, rows.length + 999);
+        const page = (ok('listFrames', res) ?? []) as unknown as FrameRow[];
+        rows.push(...page);
+        if (page.length === 0 || rows.length >= (res.count ?? 0)) return rows;
+      }
     },
 
     async deleteFrames(ids) {

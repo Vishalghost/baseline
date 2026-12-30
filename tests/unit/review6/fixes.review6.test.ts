@@ -12,7 +12,7 @@ const photo = (h: any) =>
   h.call('POST', '/api/uploads/presign', { as: ids.rohan, body: { purpose: 'ISSUE_PHOTO', tenancyId: T1, size: 1000 } });
 const moveOut = (h: any) => h.store.inspections.find((i: any) => i.tenancy_id === T1 && i.kind === 'MOVE_OUT');
 const frames = async (h: any, count: number) =>
-  (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: moveOut(h).id, count, size: 1000 } }))
+  (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: moveOut(h).id, sizes: Array(count).fill(1000) } }))
     .json;
 const seal = (h: any, extra: object = {}) =>
   h.call('POST', `/api/inspections/${moveOut(h).id}/seal`, { as: ids.ananya, body: { rooms: ['Kitchen'], ...extra } });
@@ -47,7 +47,7 @@ describe('gen3 adapter', () => {
       new Response(JSON.stringify([{ id: 'f', key: 'k', url: 'u', expiresAt: 'e', headers: { 'If-None-Match': '*' } }]), { status: 201 }),
     );
     const { gen3Api } = await load('../../../src/lib/gen3Api');
-    const [u] = await gen3Api.requestUploadUrls({ userId: 'u', role: 'landlord' }, 'i', 1, 10);
+    const [u] = await gen3Api.requestUploadUrls({ userId: 'u', role: 'landlord' }, 'i', [10]);
     vi.unstubAllGlobals();
     expect(u).toHaveProperty('headers');
   });

@@ -1,7 +1,7 @@
-// The real S3 helper: presigned PUT and GET URLs, HEAD and DELETE for one bucket.
+// The real S3 helper: presigned PUT and GET URLs, HEAD, DELETE and list for one bucket.
 // Credentials come from the runtime's role (the `s3` integration adds least-privilege statements for the
 // bucket to each deployment's session policy), so no access key appears anywhere.
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { ObjectStorage } from './types';
 
@@ -51,6 +51,17 @@ export function createS3Storage(opts: { bucket: string; region: string; now?: ()
 
     async remove(key) {
       await client.send(new DeleteObjectCommand({ Bucket: opts.bucket, Key: key }));
+    },
+
+    async list(prefix) {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const out = await client.send(new ListObjectsV2Command({ Bucket: opts.bucket, Prefix: prefix, ContinuationToken: token }));
+        for (const o of out.Contents ?? []) if (o.Key) keys.push(o.Key);
+        token = out.IsTruncated ? out.NextContinuationToken : undefined;
+      } while (token);
+      return keys;
     },
   };
 }

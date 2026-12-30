@@ -12,7 +12,7 @@ const put = () => storage.presignPut({ key: 't/a/issues/b.jpg', contentType: 'im
 
 const openMoveOut = (h: ReturnType<typeof seeded>) => h.store.inspections.find((i) => i.tenancy_id === T1 && i.kind === 'MOVE_OUT')!;
 const presignFrames = (h: ReturnType<typeof seeded>, inspectionId: string, count: number) =>
-  h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId, count, size: 1000 } });
+  h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId, sizes: Array(count).fill(1000) } });
 const seal = (h: ReturnType<typeof seeded>, id: string) =>
   h.call('POST', `/api/inspections/${id}/seal`, { as: ids.ananya, body: { rooms: ['Kitchen'] } });
 

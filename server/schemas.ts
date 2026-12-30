@@ -2,7 +2,7 @@
 // the ones the in-browser mock Api gives, so screens show the same text on either backend.
 import { z } from 'zod';
 import { TRADES } from '../src/lib/triage';
-import { ALLOWED_CONTENT_TYPES, UPLOAD_RULES } from './uploads';
+import { ALLOWED_CONTENT_TYPES, UPLOAD_RULES, isUuid } from './uploads';
 
 export const MAX_DEPOSIT_MINOR = 10_000_000_000;
 export const MAX_ROOMS = 20;
@@ -45,15 +45,34 @@ export const inviteAcceptBody = z.object({
 
 export const createInspectionBody = z.object({ kind: z.enum(['MOVE_IN', 'MOVE_OUT'], { error: 'Choose move-in or move-out.' }) });
 
+const roomName = clean(
+  z.string({ error: `Give 1 to ${MAX_ROOMS} different room names.` }).trim().min(1, `Give 1 to ${MAX_ROOMS} different room names.`).max(60, 'Keep room names under 60 characters.'),
+);
+
+/** A frame id from the client, lowercased so it compares equal to the stored one. */
+const frameId = (message: string) => z.string({ error: message }).refine(isUuid, message).transform((id) => id.toLowerCase());
+
+const BAD_FRAMES = `List 1 to ${UPLOAD_RULES.maxFramesPerInspection} different frames, each with its room.`;
+const BAD_RETRY = `List 1 to ${UPLOAD_RULES.maxFramesPerInspection} different frames to upload again.`;
+/** One sealed frame and the room it shows. */
+const sealFrame = z.object({ id: frameId(BAD_FRAMES), room: roomName }, { error: BAD_FRAMES });
+
 export const sealInspectionBody = z.object({
   rooms: z
-    .array(clean(z.string({ error: `Give 1 to ${MAX_ROOMS} different room names.` }).trim().min(1, `Give 1 to ${MAX_ROOMS} different room names.`).max(60, 'Keep room names under 60 characters.')))
+    .array(roomName)
     .min(1, `Give 1 to ${MAX_ROOMS} different room names.`)
     .max(MAX_ROOMS, `Give 1 to ${MAX_ROOMS} different room names.`)
     .refine((r) => new Set(r).size === r.length, `Give 1 to ${MAX_ROOMS} different room names.`),
+  /** The frames to seal. Without it every uploaded frame is sealed and no room is recorded. */
+  frames: z
+    .array(sealFrame, { error: BAD_FRAMES })
+    .min(1, BAD_FRAMES)
+    .max(UPLOAD_RULES.maxFramesPerInspection, BAD_FRAMES)
+    .refine((f) => new Set(f.map((x) => x.id)).size === f.length, BAD_FRAMES)
+    .optional(),
   /** Only with this set may a seal drop frames that never finished uploading. Otherwise a missing frame is a 409. */
   allowPartial: z.boolean().optional().default(false),
-});
+}).refine((b) => (b.frames ?? []).every((f) => b.rooms.includes(f.room)), 'Every frame must be in one of the listed rooms.');
 
 const contentType = z.enum(ALLOWED_CONTENT_TYPES, { error: 'Only JPEG, PNG or WebP images can be uploaded.' }).optional().default('image/jpeg');
 const size = z
@@ -66,13 +85,22 @@ export const presignBody = z.discriminatedUnion('purpose', [
   z.object({
     purpose: z.literal('FRAME'),
     inspectionId: z.string({ error: 'Choose an inspection.' }),
-    count: z
-      .number({ error: 'Ask for at least one upload URL.' })
-      .int('Ask for at least one upload URL.')
+    /** The exact byte length of each frame: one upload URL per entry, in this order. */
+    sizes: z
+      .array(size, { error: 'Ask for at least one upload URL.' })
       .min(1, 'Ask for at least one upload URL.')
       .max(UPLOAD_RULES.maxFramesPerInspection, `An inspection holds at most ${UPLOAD_RULES.maxFramesPerInspection} frames.`),
     contentType,
-    size,
+  }),
+  z.object({
+    purpose: z.literal('FRAME_RETRY'),
+    inspectionId: z.string({ error: 'Choose an inspection.' }),
+    /** Frames already registered whose upload failed: each is signed again, type and length taken from its row. */
+    frameIds: z
+      .array(frameId(BAD_RETRY), { error: BAD_RETRY })
+      .min(1, BAD_RETRY)
+      .max(UPLOAD_RULES.maxFramesPerInspection, BAD_RETRY)
+      .refine((v) => new Set(v).size === v.length, BAD_RETRY),
   }),
   z.object({
     purpose: z.literal('ISSUE_PHOTO'),

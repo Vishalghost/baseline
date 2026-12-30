@@ -90,7 +90,7 @@ export class MemoryStore implements Store {
     return i.requested_frames;
   }
   /** Mirrors seal_inspection: one synchronous step, keeps exactly keepIds, returns the removed keys. */
-  async sealInspection(id: string, input: { rooms: string[]; keepIds: string[]; at: string }) {
+  async sealInspection(id: string, input: Parameters<Store['sealInspection']>[1]) {
     const i = this.inspections.find((x) => x.id === id);
     if (!i || i.captured_at) return null;
     const mine = this.frames.filter((f) => f.inspection_id === id);
@@ -98,8 +98,21 @@ export class MemoryStore implements Store {
     if (keep.size < 1 || mine.filter((f) => keep.has(f.id)).length !== keep.size) return null;
     const removed = mine.filter((f) => !keep.has(f.id));
     this.frames = this.frames.filter((f) => !removed.includes(f));
+    const rooms = input.frameRooms;
+    if (rooms) for (const f of mine) if (keep.has(f.id)) f.room = rooms[f.id] ?? null;
     Object.assign(i, { captured_at: input.at, frame_count: keep.size, rooms: input.rooms });
-    return { inspection: i, removedKeys: removed.map((f) => f.s3_key) };
+    return { removedKeys: removed.map((f) => f.s3_key) };
+  }
+  /** Mirrors the single conditional UPDATE: no await, and only a long-enough-sealed, unclaimed row matches. */
+  async claimOrphanSweep(id: string, at: string, sealedBefore: string) {
+    const i = this.inspections.find((x) => x.id === id);
+    if (!i?.captured_at || i.orphans_swept_at || Date.parse(i.captured_at) >= Date.parse(sealedBefore)) return false;
+    i.orphans_swept_at = at;
+    return true;
+  }
+  async releaseOrphanSweep(id: string, at: string) {
+    const i = this.inspections.find((x) => x.id === id);
+    if (i && i.orphans_swept_at === at) i.orphans_swept_at = null;
   }
   /** Mirrors the frames_locked_after_seal trigger. */
   private assertOpen(inspectionId: string | null) {
@@ -257,6 +270,9 @@ export class MemoryStorage implements ObjectStorage {
   }
   async remove(key: string) {
     this.objects.delete(key);
+  }
+  async list(prefix: string) {
+    return [...this.objects.keys()].filter((k) => k.startsWith(prefix));
   }
 }
 

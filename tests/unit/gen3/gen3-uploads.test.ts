@@ -8,15 +8,31 @@ const signed = { 'Content-Type': 'image/jpeg', 'Content-Length': '1000', 'If-Non
 afterEach(() => vi.unstubAllGlobals());
 
 describe('N4 the signed headers reach the PUT', () => {
-  it('requestUploadUrls returns the headers with each URL and sends the size', async () => {
+  it('requestUploadUrls sends the exact sizes and type and returns id and headers with each URL', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ id: 'f', key: 'k', url: 'https://s3.test/k', expiresAt: 'e', headers: signed }]), { status: 201 }));
     vi.stubGlobal('fetch', fetchMock);
-    // The adapter takes an optional 4th argument (size) beyond the Api interface.
-    const request = gen3Api.requestUploadUrls as unknown as (...a: unknown[]) => Promise<{ url: string; headers: Record<string, string> }[]>;
-    const [u] = await request(actor, 'i', 1, 1000);
-    expect(u!.headers).toEqual(signed);
+    const [u] = await gen3Api.requestUploadUrls(actor, 'i', [1000], 'image/png');
+    expect(u).toMatchObject({ id: 'f', headers: signed });
     const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body);
-    expect(sent).toMatchObject({ purpose: 'FRAME', inspectionId: 'i', count: 1, size: 1000 });
+    expect(sent).toEqual({ purpose: 'FRAME', inspectionId: 'i', sizes: [1000], contentType: 'image/png' });
+  });
+
+  it('renewUploadUrls asks for the same frames again', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ id: 'f', key: 'k', url: 'u2', expiresAt: 'e', headers: signed }]), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const [u] = await gen3Api.renewUploadUrls(actor, 'i', ['f']);
+    expect(u).toMatchObject({ id: 'f', url: 'u2', headers: signed });
+    const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body);
+    expect(sent).toEqual({ purpose: 'FRAME_RETRY', inspectionId: 'i', frameIds: ['f'] });
+  });
+
+  it('sealInspection sends the frames to seal', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'i' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const frames = [{ id: 'f', room: 'Kitchen' }];
+    await gen3Api.sealInspection(actor, 'i', { rooms: ['Kitchen'], frames });
+    const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body);
+    expect(sent).toEqual({ rooms: ['Kitchen'], frames, allowPartial: false });
   });
 
   it('putToSignedUrl PUTs to the URL with exactly the signed headers, including If-None-Match', async () => {

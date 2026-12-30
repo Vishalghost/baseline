@@ -18,7 +18,7 @@ describe('review4: role is checked before ids are looked up (same error for real
     ['createInvite', (a, id) => api.createInvite(a, id), 't-1'],
     ['issueReport', (a, id) => api.issueReport(a, id), 't-1'],
     ['createInspection', (a, id) => api.createInspection(a, id, 'MOVE_OUT'), 't-1'],
-    ['requestUploadUrls', (a, id) => api.requestUploadUrls(a, id, 1), 'i-out5'],
+    ['requestUploadUrls', (a, id) => api.requestUploadUrls(a, id, [1]), 'i-out5'],
     ['sealInspection', (a, id) => api.sealInspection(a, id, { rooms: ['Kitchen'] }), 'i-out5'],
   ];
   it.each(landlordOnly)('BUG: tenant calling %s gets ForbiddenError for a real id and for a fake id', async (_n, call, realId) => {

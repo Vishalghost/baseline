@@ -12,7 +12,7 @@ function setup(frames: number) {
   const h = seeded();
   const insp = h.store.inspections.find((i) => i.tenancy_id === T1 && i.kind === 'MOVE_OUT')!;
   const presign = (count: number) =>
-    h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, count, size: 1000 } });
+    h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: Array(count).fill(1000) } });
   const seal = (extra: object = {}) =>
     h.call('POST', `/api/inspections/${insp.id}/seal`, { as: ids.ananya, body: { rooms: ['Kitchen'], ...extra } });
   const rowsOf = () => h.store.frames.filter((f) => f.inspection_id === insp.id);

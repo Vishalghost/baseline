@@ -54,7 +54,7 @@ describe('POST /api/uploads/presign', () => {
   it('hands the recorder one URL per frame, every key under their tenancy, short expiry, content type signed', async () => {
     const h = seeded();
     const insp = INSP(h, T1);
-    const r = await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', size: 50_000, inspectionId: insp.id, count: 3 } });
+    const r = await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: Array(3).fill(50_000) } });
     expect(r.status).toBe(201);
     expect(r.json).toHaveLength(3);
     for (const u of r.json) {
@@ -68,15 +68,14 @@ describe('POST /api/uploads/presign', () => {
     expect(h.store.frames).toHaveLength(3);
   });
 
-  it('hands out at most 60 URLs per request and 120 per inspection (retries), and seals at most 60 frames', async () => {
+  it('hands out at most 60 URLs per request and 300 per inspection (retries), and seals at most 60 frames', async () => {
     const h = seeded();
     const insp = INSP(h, T1);
     const ask = (count: number) =>
-      h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', size: 50_000, inspectionId: insp.id, count } });
-    expect((await ask(60)).status).toBe(201);
-    expect((await ask(60)).status).toBe(201);
+      h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: Array(count).fill(50_000) } });
+    for (let n = 0; n < 5; n++) expect((await ask(60)).status).toBe(201);
     expect((await ask(1)).status).toBe(400);
-    expect(insp.requested_frames).toBe(120);
+    expect(insp.requested_frames).toBe(300);
     expect((await ask(61)).status).toBe(400);
     expect((await ask(0)).status).toBe(400);
     // 61 stored frames: without allowPartial it is a 409 that changes nothing; with it the first 60 are kept.
@@ -101,7 +100,7 @@ describe('POST /api/uploads/presign', () => {
     const h = seeded();
     const insp = INSP(h, T1);
     for (const size of [undefined, 0, -1, 1.5, '100', UPLOAD_RULES.maxBytes + 1]) {
-      const frame = await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, count: 1, size } });
+      const frame = await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: [size] } });
       const photo = await h.call('POST', '/api/uploads/presign', { as: ids.rohan, body: { purpose: 'ISSUE_PHOTO', tenancyId: T1, size } });
       expect([frame.status, photo.status]).toEqual([400, 400]);
     }
@@ -125,7 +124,7 @@ describe('POST /api/uploads/presign', () => {
   it('the exact size is signed as Content-Length and the write-once header is returned', async () => {
     const h = seeded();
     const insp = INSP(h, T1);
-    const r = await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, count: 1, size: 777 } });
+    const r = await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: [777] } });
     expect(h.storage.presigned[0]).toMatchObject({ contentLength: 777 });
     expect(r.json[0].headers).toMatchObject({ 'Content-Type': 'image/jpeg' });
   });
@@ -134,13 +133,13 @@ describe('POST /api/uploads/presign', () => {
     const h = seeded();
     const insp = INSP(h, T1);
     const bad = async (extra: object) =>
-      (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', size: 50_000, inspectionId: insp.id, count: 1, ...extra } })).status;
+      (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: [50_000], ...extra } })).status;
     expect(await bad({ contentType: 'image/gif' })).toBe(400);
     expect(await bad({ contentType: 'text/html' })).toBe(400);
     expect(await bad({ contentType: 'application/x-msdownload' })).toBe(400);
-    expect(await bad({ size: UPLOAD_RULES.maxBytes + 1 })).toBe(400);
-    expect(await bad({ size: 0 })).toBe(400);
-    expect(await bad({ size: 12.5 })).toBe(400);
+    expect(await bad({ sizes: [UPLOAD_RULES.maxBytes + 1] })).toBe(400);
+    expect(await bad({ sizes: [0] })).toBe(400);
+    expect(await bad({ sizes: [12.5] })).toBe(400);
     expect(h.storage.presigned).toHaveLength(0);
     expect(insp.requested_frames).toBe(0);
   });
@@ -148,14 +147,14 @@ describe('POST /api/uploads/presign', () => {
   it('signs the declared size exactly when the client gives one', async () => {
     const h = seeded();
     const insp = INSP(h, T1);
-    await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, count: 1, contentType: 'image/png', size: 123456 } });
+    await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: [123456], contentType: 'image/png' } });
     expect(h.storage.presigned[0]).toMatchObject({ contentType: 'image/png', contentLength: 123456 });
   });
 
   it('only the recorder landlord of the tenancy may upload frames (role, then membership, then recorder)', async () => {
     const h = seeded();
     const insp = INSP(h, T1);
-    const body = { purpose: 'FRAME', inspectionId: insp.id, count: 1, size: 50_000 };
+    const body = { purpose: 'FRAME', inspectionId: insp.id, sizes: [50_000] };
     expect((await h.call('POST', '/api/uploads/presign', { as: ids.rohan, body })).status).toBe(403); // a tenant
     expect((await h.call('POST', '/api/uploads/presign', { as: ids.vikram, body })).status).toBe(404); // another landlord
     expect((await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { ...body, inspectionId: MISSING } })).status).toBe(404);
@@ -188,7 +187,7 @@ describe('POST /api/uploads/presign', () => {
 
 describe('seal counts what is really in S3', () => {
   const presign = async (h: ReturnType<typeof seeded>, id: string, count: number) =>
-    (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', size: 50_000, inspectionId: id, count } })).json as { id: string; key: string }[];
+    (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: id, sizes: Array(count).fill(50_000) } })).json as { id: string; key: string }[];
   const seal = (h: ReturnType<typeof seeded>, id: string, extra: object = {}) =>
     h.call('POST', `/api/inspections/${id}/seal`, { as: ids.ananya, body: { rooms: ['Kitchen', 'Bedroom'], ...extra } });
 
@@ -231,15 +230,18 @@ describe('seal counts what is really in S3', () => {
     expect(h.store.frames).toHaveLength(1);
   });
 
-  it('an oversize object is deleted from the bucket, counted as missing, and its row stays', async () => {
+  it('an oversize object counts as missing, and is only removed once a seal is won', async () => {
     const h = seeded();
     const insp = INSP(h, T1);
     const urls = await presign(h, insp.id, 2);
     h.storage.put(urls[0]!.key, 50_000);
     h.storage.put(urls[1]!.key, 50_001); // more than the 50_000 it was signed for
     expect((await seal(h, insp.id)).status).toBe(409);
-    expect(h.storage.objects.has(urls[1]!.key)).toBe(false);
+    expect(h.storage.objects.has(urls[1]!.key)).toBe(true); // nothing destructive before the claim
     expect(h.store.frames).toHaveLength(2);
+    expect((await seal(h, insp.id, { allowPartial: true })).status).toBe(200);
+    expect(h.storage.objects.has(urls[1]!.key)).toBe(false);
+    expect(h.store.frames).toHaveLength(1);
   });
 
   it('validates rooms; with nothing stored it is a 409 that changes nothing', async () => {
@@ -272,7 +274,7 @@ describe('GET /api/photos/:id', () => {
   async function withPhotos() {
     const h = seeded();
     const insp = INSP(h, T1);
-    const frame = (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', size: 50_000, inspectionId: insp.id, count: 1 } })).json[0];
+    const frame = (await h.call('POST', '/api/uploads/presign', { as: ids.ananya, body: { purpose: 'FRAME', inspectionId: insp.id, sizes: [50_000] } })).json[0];
     const photo = (await h.call('POST', '/api/uploads/presign', { as: ids.rohan, body: { purpose: 'ISSUE_PHOTO', size: 50_000, tenancyId: T1 } })).json[0];
     h.storage.presigned.length = 0;
     return { h, frame, photo };

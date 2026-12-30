@@ -5,9 +5,15 @@ import { DemoCard } from '../../components/DemoCard';
 import { DEMO_REGION_HOME, type DemoRegion } from '../../domain/actor';
 import type { Role } from '../../domain/roles';
 import { useRole } from '../../lib/role';
+import { isGen3 } from './backendMode';
+import { AccountSignIn } from './AccountSignIn';
 import { RegionDemoCard } from './RegionDemoCard';
 
 export function SignIn() {
+  return isGen3() ? <AccountSignIn /> : <DemoSignIn />;
+}
+
+function DemoSignIn() {
   const { signedIn, role, region, signInDemo } = useRole();
   const navigate = useNavigate();
   const location = useLocation();

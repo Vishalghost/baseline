@@ -108,3 +108,22 @@ describe('uploadAll', () => {
     expect(await uploadAll([], {})).toEqual({ succeeded: [], failed: [] });
   });
 });
+
+describe('412 from a write-once URL', () => {
+  it('is a failure by default', async () => {
+    const fetch = vi.fn(async () => st(412));
+    await expect(uploadBlob(blob, target, { fetch, sleep })).rejects.toMatchObject({ status: 412 });
+  });
+  it('counts as success when the caller says the key is its own, including after a lost response', async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(st(412));
+    const onProgress = vi.fn();
+    await uploadBlob(blob, target, { fetch, sleep, onProgress, existsIsSuccess: true });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(onProgress).toHaveBeenLastCalledWith(100, 100);
+  });
+  it('is passed through by uploadAll', async () => {
+    const fetch = vi.fn(async () => st(412));
+    const r = await uploadAll([{ id: 'a', blob, target }], { fetch, sleep, existsIsSuccess: true });
+    expect(r).toEqual({ succeeded: ['a'], failed: [] });
+  });
+});

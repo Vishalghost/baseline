@@ -109,10 +109,28 @@ export interface ReportData {
   items: ReportItem[];
 }
 
+/** Largest frame accepted, the same limit as the server (server/uploads.ts). */
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+export type FrameContentType = 'image/jpeg' | 'image/png' | 'image/webp';
+
 export interface UploadUrl {
+  /** Names the frame when sealing. */
+  id: string;
   key: string;
   url: string;
   expiresAt: string;
+  /**
+   * Present only when there is really something to upload: the PUT must send exactly these. The mock leaves it
+   * out, and its `url` is a placeholder that must never be requested.
+   */
+  headers?: Record<string, string>;
+}
+
+export interface SealInput {
+  rooms: string[];
+  /** The exact frames to seal, by the ids from `requestUploadUrls`. Frames not listed are dropped. */
+  frames?: { id: string; room: string }[];
 }
 
 export interface NewTenancyInput {
@@ -311,14 +329,25 @@ export interface Api {
 
   /** Landlord or tenant of the tenancy; refused once the report is issued. Returns the open inspection of that kind if one exists. */
   createInspection(actor: Actor, tenancyId: string, kind: InspectionKind): Promise<Inspection>;
-  /** The recorder only; at most 60 frames per inspection in total. */
-  requestUploadUrls(actor: Actor, inspectionId: string, count: number): Promise<UploadUrl[]>;
+  /**
+   * The recorder only. One URL per entry of `sizes` (each frame's exact byte length), in the same order. One
+   * content type (default image/jpeg) covers the whole call. The mock allows 60 URLs per inspection in total; the
+   * real backend allows 120, retries included.
+   */
+  requestUploadUrls(actor: Actor, inspectionId: string, sizes: number[], contentType?: FrameContentType): Promise<UploadUrl[]>;
+  /**
+   * The recorder only. Fresh URLs for frames already issued, in the order asked: same id and key, no new frame and
+   * nothing taken from the budget. ConflictError for an unknown id or a sealed inspection.
+   */
+  renewUploadUrls(actor: Actor, inspectionId: string, frameIds: string[]): Promise<UploadUrl[]>;
   /**
    * The recorder only. Fixes the frame count and rooms and makes the inspection read-only.
    * Rooms: 1 to 20 non-empty, unique names. At least one upload URL must have been requested
-   * (the mock counts requested URLs as uploaded frames; the real backend counts stored objects).
+   * With `frames`, exactly those are sealed (the real backend refuses if one of them is not stored). Without it the
+   * mock counts requested URLs and the real backend counts stored objects. Sending the same `frames` (ids and rooms) to
+   * an inspection already sealed with them succeeds again; anything else is a ConflictError.
    */
-  sealInspection(actor: Actor, inspectionId: string, input: { rooms: string[] }): Promise<Inspection>;
+  sealInspection(actor: Actor, inspectionId: string, input: SealInput): Promise<Inspection>;
   /** Landlord only. Creates a tenancy with an open move-in and move-out inspection; the tenant joins by invite. */
   createTenancy(actor: Actor, input: NewTenancyInput): Promise<Tenancy>;
   /** Landlord only. */
@@ -368,6 +397,8 @@ export const MAX_FRAMES = 60;
 interface InspectionRec extends Inspection {
   recorderId: string;
   requestedFrames: number;
+  /** What was sealed, to recognise a repeat of the same seal. Absent in data stored before it was kept. */
+  sealedFrames?: { id: string; room: string }[];
 }
 
 interface TenancyRec extends Omit<Tenancy, 'inspections'> {
@@ -794,6 +825,12 @@ export function reloadFromStorage(): void {
 
 onStorageChange(STORAGE_KEY, reloadFromStorage);
 
+/** Another tab's write may not have been announced yet: adopt it before changing an inspection. */
+function syncFromStorage(): void {
+  // Nothing stored (or no storage) means memory is all there is, so keep it.
+  if (readStored(STORAGE_KEY).value !== null) reloadFromStorage();
+}
+
 /** Restore the seed data everywhere: memory, storage and every open subscriber. Used by tests and the "Reset demo data" button. */
 export function resetDemoData(): void {
   db = seed();
@@ -848,6 +885,17 @@ function requireRecorder(actor: Actor, i: InspectionRec): void {
 const pubInspection = (i: InspectionRec): Inspection => ({
   id: i.id, kind: i.kind, capturedAt: i.capturedAt, frameCount: i.frameCount, rooms: [...i.rooms],
 });
+
+const placeholderUrl = (key: string): UploadUrl => ({
+  id: key, key, url: `https://baseline.example/upload/${key}`, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+});
+
+/** The same frames, each in the same room, in any order: the server's rule for confirming a repeated seal. */
+function isSameSeal(i: InspectionRec, input: SealInput): boolean {
+  if (!i.sealedFrames || !input.frames) return false;
+  const list = (frames: { id: string; room: string }[]) => JSON.stringify(frames.map((f) => JSON.stringify([f.id, f.room])).sort());
+  return list(i.sealedFrames) === list(input.frames);
+}
 
 const pubTenancy = (t: TenancyRec): Tenancy => ({
   id: t.id, address: t.address, unit: t.unit, tenantName: t.tenantName, depositCents: t.depositCents,
@@ -1026,6 +1074,7 @@ export const mockApi: Api = {
   },
 
   createInspection: async (actor, tenancyId, kind) => {
+    syncFromStorage();
     requireLandlord(actor);
     const t = tenancyFor(actor, tenancyId);
     requireDraft(t);
@@ -1043,28 +1092,40 @@ export const mockApi: Api = {
     return pubInspection(rec);
   },
 
-  requestUploadUrls: async (actor, inspectionId, count) => {
+  requestUploadUrls: async (actor, inspectionId, sizes) => {
+    syncFromStorage();
     requireLandlord(actor);
     const { i } = inspectionFor(actor, inspectionId);
     requireRecorder(actor, i);
-    if (!Number.isInteger(count) || count < 1) throw new ValidationError('Ask for at least one upload URL.');
+    const count = sizes.length;
+    if (count < 1) throw new ValidationError('Ask for at least one upload URL.');
+    if (sizes.some((s) => !Number.isInteger(s) || s < 1 || s > MAX_UPLOAD_BYTES)) {
+      throw new ValidationError('Each photo must be between 1 byte and 5 MB.');
+    }
     if (i.requestedFrames + count > MAX_FRAMES) {
       throw new ValidationError(`An inspection holds at most ${MAX_FRAMES} frames.`);
     }
-    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
-    const urls: UploadUrl[] = [];
-    for (let n = 0; n < count; n++) {
-      const key = `${i.id}/frame-${i.requestedFrames + n + 1}.jpg`;
-      urls.push({ key, url: `https://baseline.example/upload/${key}`, expiresAt });
-    }
+    const urls = sizes.map((_, n) => placeholderUrl(`${i.id}/frame-${i.requestedFrames + n + 1}.jpg`));
     i.requestedFrames += count;
     commit();
     return urls;
   },
 
-  sealInspection: async (actor, inspectionId, input) => {
+  renewUploadUrls: async (actor, inspectionId, frameIds) => {
+    syncFromStorage();
     requireLandlord(actor);
     const { i } = inspectionFor(actor, inspectionId);
+    requireRecorder(actor, i);
+    const issued = new Set(Array.from({ length: i.requestedFrames }, (_, n) => `${i.id}/frame-${n + 1}.jpg`));
+    if (frameIds.some((id) => !issued.has(id))) throw new ConflictError('Those photos can no longer be uploaded. Try again.');
+    return frameIds.map(placeholderUrl);
+  },
+
+  sealInspection: async (actor, inspectionId, input) => {
+    syncFromStorage();
+    requireLandlord(actor);
+    const { i } = inspectionFor(actor, inspectionId);
+    if (i.capturedAt && i.recorderId === actor.userId && isSameSeal(i, input)) return pubInspection(i);
     requireRecorder(actor, i);
     if (i.requestedFrames < 1) throw new ValidationError('Add at least one frame before sealing.');
     const rooms = Array.isArray(input.rooms) ? input.rooms : [];
@@ -1072,9 +1133,14 @@ export const mockApi: Api = {
     if (names.length < 1 || names.length > MAX_ROOMS || names.some((r) => r === '') || new Set(names).size !== names.length) {
       throw new ValidationError(`Give 1 to ${MAX_ROOMS} different room names.`);
     }
+    const listed = input.frames;
+    if (listed && (listed.length < 1 || listed.length > i.requestedFrames || new Set(listed.map((f) => f.id)).size !== listed.length)) {
+      throw new ValidationError('That list of frames does not match this inspection.');
+    }
     i.capturedAt = new Date().toISOString();
-    i.frameCount = i.requestedFrames;
+    i.frameCount = listed ? listed.length : i.requestedFrames;
     i.rooms = names;
+    i.sealedFrames = listed?.map(({ id, room }) => ({ id, room }));
     commit();
     return pubInspection(i);
   },

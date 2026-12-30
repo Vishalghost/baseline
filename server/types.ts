@@ -64,6 +64,8 @@ export interface InspectionRow {
   frame_count: number;
   requested_frames: number;
   rooms: string[];
+  /** When late uploads were swept from the bucket (server-only bookkeeping, never sent to the browser). */
+  orphans_swept_at?: string | null;
 }
 
 export interface FrameRow {
@@ -77,6 +79,8 @@ export interface FrameRow {
   max_bytes: number;
   attached_at: string | null;
   created_at?: string;
+  /** Set by the seal, for a sealed inspection frame whose room was given. */
+  room?: string | null;
 }
 
 export interface AiOriginal {
@@ -166,7 +170,7 @@ export type NewTenancy = Pick<
 
 export type NewIssue = Omit<IssueRow, 'id' | 'created_at'>;
 export type NewIssueEvent = Omit<IssueEventRow, 'id' | 'created_at'>;
-export type NewFrame = Omit<FrameRow, 'id' | 'attached_at' | 'created_at'> & { id: string };
+export type NewFrame = Omit<FrameRow, 'id' | 'attached_at' | 'created_at' | 'room'> & { id: string };
 
 export interface IssueFilter {
   /** Issues on tenancies this landlord owns. */
@@ -203,13 +207,22 @@ export interface Store {
   registerFrames(inspectionId: string, rows: NewFrame[], max: number): Promise<number | null>;
   /**
    * Seals atomically: locks the inspection, refuses if it is already sealed or a kept id is not one of its frames,
-   * removes every other frame row (late ones included), sets captured_at, frame_count and rooms. Returns the sealed
-   * row and the s3 keys of the removed rows (delete those objects only after this returns), or null.
+   * removes every other frame row (late ones included), records `frameRooms` (frame id to room) on the kept rows,
+   * sets captured_at, frame_count and rooms. Returns the s3
+   * keys of the removed rows (delete those objects only after this returns), or null. Nothing is read back after
+   * the commit, so a committed seal cannot be reported as a failure: the caller already knows what was written.
    */
   sealInspection(
     id: string,
-    input: { rooms: string[]; keepIds: string[]; at: string },
-  ): Promise<{ inspection: InspectionRow; removedKeys: string[] } | null>;
+    input: { rooms: string[]; keepIds: string[]; at: string; frameRooms?: Record<string, string> },
+  ): Promise<{ removedKeys: string[] } | null>;
+  /**
+   * Claims the one orphan sweep of an inspection sealed before `sealedBefore`, in one statement. False when it is
+   * not sealed that long, or already claimed.
+   */
+  claimOrphanSweep(id: string, at: string, sealedBefore: string): Promise<boolean>;
+  /** Gives back the claim made at `at`, so a failed sweep can be tried again. */
+  releaseOrphanSweep(id: string, at: string): Promise<void>;
 
   insertFrames(rows: NewFrame[]): Promise<void>;
   getFrame(id: string): Promise<FrameRow | null>;
@@ -274,6 +287,8 @@ export interface ObjectStorage {
   /** Size in bytes, or null when the object is not there. */
   head(key: string): Promise<{ size: number } | null>;
   remove(key: string): Promise<void>;
+  /** Every key that starts with `prefix`, all pages. */
+  list(prefix: string): Promise<string[]>;
 }
 
 /** What the triage model is asked, and nothing else: never an id, an email or a phone. */

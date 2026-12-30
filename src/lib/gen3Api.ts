@@ -1,6 +1,7 @@
 // The real backend adapter: implements the `Api` interface against Amplify Gen 3.
 //
-// NOT wired in. src/lib/api.ts still exports the mock as `api`. The switch-over (docs/backend.md, "Switch-over
+// With VITE_BACKEND=gen3 the sign-in screens and session (`gen3Auth`, src/features/auth) use this file. The data
+// adapter is NOT wired in: src/lib/api.ts still exports the mock as `api`. The switch-over (docs/backend.md, "Switch-over
 // plan") is one line there: `export const api = import.meta.env.VITE_BACKEND === 'gen3' ? gen3Api : mockApi`,
 // plus taking `subscribe` from here when that flag is on.
 //
@@ -24,7 +25,7 @@ import type { Actor } from '../domain/actor';
 import type { Role } from '../domain/roles';
 import {
   MAX_SUBJECT, MAX_SUPPORT_MESSAGE, MIN_SUBJECT, normalizePhone,
-  type Api, type Contact, type UploadUrl, type ContactInput, type Country, type HomeContacts, type Inspection, type Issue,
+  type Api, type Contact, type UploadUrl, type SealInput, type ContactInput, type Country, type HomeContacts, type Inspection, type Issue,
   type NewIssueInput, type NewTenancyInput, type PriceItem, type SupportTicket, type Tenancy,
 } from './api';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors';
@@ -36,8 +37,6 @@ import { TRADES, type Trade } from './triage';
 const env = import.meta.env as Record<string, string | undefined>;
 // `local run` and every deployment set AMPLIFY_BACKEND_URL / AMPLIFY_BACKEND_PUBLISHABLE_KEY for the build;
 // vite.config.ts must expose them (docs/backend.md, "Switch-over plan", step 2). Both are safe in browser code.
-/** Same limit as the server (server/uploads.ts). */
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const BACKEND_URL = env.VITE_AMPLIFY_BACKEND_URL ?? env.AMPLIFY_BACKEND_URL ?? '';
 const PUBLISHABLE_KEY = env.VITE_AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? '';
 
@@ -78,10 +77,11 @@ function raise(code: string | undefined, message: string | undefined): never {
 
 interface DataError { code?: string; message?: string }
 
-/** Data API errors: an id that is not a uuid, or a row RLS hid, means "not found"; a refused write means conflict. */
+/** Data API errors: an id that is not a uuid, or a row RLS hid, means "not found"; WRITE_CONFLICT is a duplicate or a refusal. */
 function raiseData(error: DataError): never {
   if (error.code === '22P02') throw new NotFoundError();
-  if (error.code === 'WRITE_CONFLICT' || error.code === '42501') throw new ForbiddenError();
+  if (error.code === 'WRITE_CONFLICT') throw new ForbiddenError('That could not be saved. It may already exist, or you may not have access.');
+  if (error.code === '42501') throw new ForbiddenError();
   if (error.code === '23514' || error.code === '23505') throw new ConflictError(error.message);
   throw new Error(error.message ?? 'Something went wrong. Try again.');
 }
@@ -150,15 +150,33 @@ export const storageStatus = (): 'saved' | 'memory-only' => 'saved';
 // ---------------------------------------------------------------------------------------------
 // Sign-in (beyond the Api: the mock has no real accounts)
 
-export interface SignUpInput {
+export interface AccountInput {
   email: string;
   password: string;
   name: string;
-  role: Role;
-  country: Country;
+}
+
+/**
+ * Role, country and phone may be left out: with email verification on there is no session to write them with,
+ * so the screens ask for them after the first sign-in (`completeProfile`). Nothing is kept in the browser.
+ */
+export interface SignUpInput extends AccountInput {
+  role?: Role;
+  country?: Country;
   /** E.164, optional. A landlord's phone is shown to their tenants. */
   phone?: string;
 }
+
+export type SignUpResult =
+  | { status: 'signed-in'; actor: Actor }
+  /** No session: a link was emailed. The same answer for a new and an already registered address. */
+  | { status: 'verify-email' }
+  | { status: 'needs-profile' };
+
+export type SessionState =
+  | { status: 'signed-out' }
+  | { status: 'needs-profile'; email: string; name: string }
+  | { status: 'ready'; actor: Actor; email: string; name: string; country: Country };
 
 function toActor(userId: string, role: Role): Actor {
   return { userId, role };
@@ -200,10 +218,54 @@ const hasControlChars = (s: string) => [...s].some((ch) => {
   return c < 0x20 || c === 0x7f;
 });
 
+/** Sign-in refused until the address is confirmed. The backend emails a new link with the refusal. */
+export class EmailNotVerifiedError extends Error {
+  readonly code = 'EMAIL_NOT_VERIFIED';
+  constructor() {
+    super('Confirm your email address before signing in.');
+    this.name = 'EmailNotVerifiedError';
+  }
+}
+
+const UNREACHABLE = "Can't reach the server. Check your connection and try again.";
+
+interface AuthFailure { code?: string; status?: number; message?: string }
+
+/** Auth failures that are not about what the person typed. Returns for the rest. */
+function raiseAuthOutage(error: AuthFailure): void {
+  if (error.status === 0) throw new Error(UNREACHABLE);
+  if (error.status === 429) throw new ConflictError('Too many attempts. Wait a minute, then try again.');
+  if (error.status !== undefined && error.status >= 500) throw new Error('Something went wrong. Try again.');
+}
+
+/** Where the emailed verification link returns to: this site, which must be a trusted origin of the backend. */
+const verifiedReturnURL = () => `${window.location.origin}/sign-in`;
+
+async function getSessionState(): Promise<SessionState> {
+  const { data, error } = await backend().auth.getSession();
+  const user = data.session?.user;
+  if (!user) {
+    if (error) throw new Error(UNREACHABLE);
+    return { status: 'signed-out' };
+  }
+  const email = user.email ?? '';
+  const row = await backend().from('profiles').select('role, display_name, country').eq('user_id', user.id).maybeSingle();
+  // A failed read is not "no profile": that would send someone who has one to create it again.
+  if (row.error) throw new Error(UNREACHABLE);
+  if (!row.data) return { status: 'needs-profile', email, name: user.name ?? '' };
+  const p = row.data as { role: Role; display_name: string; country: Country };
+  return { status: 'ready', actor: toActor(user.id, p.role), email, name: p.display_name, country: p.country };
+}
+
+function validateName(raw: string): string {
+  const name = raw.trim();
+  if (name.length < 1 || name.length > 80 || hasControlChars(name)) throw new ValidationError('Enter your name (up to 80 characters).');
+  return name;
+}
+
 /** Everything a profile needs, checked in the browser BEFORE any account is created. The database checks it again. */
 function validateProfile(input: ProfileInput): { name: string; phone: string | null } {
-  const name = input.name.trim();
-  if (name.length < 1 || name.length > 80 || hasControlChars(name)) throw new ValidationError('Enter your name (up to 80 characters).');
+  const name = validateName(input.name);
   if (input.role !== 'landlord' && input.role !== 'tenant') throw new ValidationError('Choose landlord or tenant.');
   if (input.country !== 'IN' && input.country !== 'US') throw new ValidationError('Choose India or the United States.');
   const phone = input.phone ? normalizePhone(input.phone, input.country) : null;
@@ -222,44 +284,80 @@ async function insertProfile(id: string, input: ProfileInput, v: { name: string;
 
 export const gen3Auth = {
   /**
-   * Creates the account, then the profile row that fixes the role (it can never be changed afterwards).
-   * The WHOLE input is validated first, so a bad phone or name never leaves an account without a profile.
-   * If the profile step still fails (network), the person is signed in without a profile: the UI offers
-   * `completeProfile` instead of asking them to sign up again.
+   * Creates the account. With email verification on there is no session yet: the result is `verify-email`.
+   * If the backend does return a session and a role was given, the profile row that fixes the role (it can
+   * never be changed afterwards) is written too. The WHOLE input is validated first, so a bad phone or name
+   * never leaves an account behind.
    */
-  async signUp(input: SignUpInput): Promise<Actor> {
-    if (!EMAIL.test(input.email.trim())) throw new ValidationError('Enter a valid email address.');
+  async signUp(input: SignUpInput): Promise<SignUpResult> {
+    const email = input.email.trim();
+    if (!EMAIL.test(email)) throw new ValidationError('Enter a valid email address.');
     if (input.password.length < 10) throw new ValidationError('Use a password of at least 10 characters.');
-    const v = validateProfile(input);
-    const up = await backend().auth.signUp.email({ email: input.email.trim(), password: input.password, name: v.name });
-    if (up.error) throw new ValidationError(up.error.message);
-    const id = up.data?.user?.id ?? (await currentUserId());
-    if (!id) throw new ConflictError('Check your email to confirm your address, then sign in.');
-    return insertProfile(id, input, v);
+    const profile: ProfileInput | null = input.role === undefined && input.country === undefined && input.phone === undefined
+      ? null
+      : { name: input.name, role: input.role as Role, country: input.country as Country, phone: input.phone };
+    const v = profile ? validateProfile(profile) : null;
+    const name = v ? v.name : validateName(input.name);
+    const up = await backend().auth.signUp.email({ email, password: input.password, name, callbackURL: verifiedReturnURL() });
+    if (up.error) {
+      // Only said with verification off. Answer as for a new address: never tell whether one is registered.
+      if (up.error.code?.startsWith('USER_ALREADY_EXISTS')) return { status: 'verify-email' };
+      raiseAuthOutage(up.error);
+      throw new ValidationError(up.error.message);
+    }
+    const user = up.data?.user;
+    // A user with another address is a session that was already in the browser, not the account just asked for.
+    if (!user?.id || (user.email && user.email.toLowerCase() !== email.toLowerCase())) return { status: 'verify-email' };
+    if (!profile || !v) return { status: 'needs-profile' };
+    return { status: 'signed-in', actor: await insertProfile(user.id, profile, v) };
   },
 
-  /** Signed in with no profile yet: creates it. Same validation as sign-up. */
+  /** Asks for a new verification link. The backend skips it silently within 60 s of the last one. */
+  async resendVerification(email: string): Promise<void> {
+    const { error } = await backend().auth.resendVerificationEmail({ email: email.trim(), callbackURL: verifiedReturnURL() });
+    if (!error) return;
+    raiseAuthOutage(error);
+    throw new Error('Could not send the link. Try again.');
+  },
+
+  /**
+   * Signed in with no profile yet: creates it. Same validation as sign-up. If one already exists (another tab
+   * or device got there first) the stored one is returned, whose role may differ from the one asked for.
+   */
   async completeProfile(input: ProfileInput): Promise<Actor> {
     const id = await currentUserId();
     if (!id) throw new ForbiddenError('Please sign in again.');
-    return insertProfile(id, input, validateProfile(input));
+    const v = validateProfile(input);
+    try {
+      return await insertProfile(id, input, v);
+    } catch (e) {
+      // The Data API answers WRITE_CONFLICT for a duplicate and for a write RLS refused alike, so the code cannot
+      // tell them apart: look for the profile itself.
+      const state = await getSessionState().catch(() => null);
+      if (state?.status === 'ready') return state.actor;
+      throw e;
+    }
   },
+
+  /** Who is signed in, and whether they still need a profile. Throws when that cannot be told. */
+  getSessionState,
 
   /** True when someone is signed in but has no profile row: show the "complete your profile" form. */
   async needsProfile(): Promise<boolean> {
-    const id = await currentUserId();
-    if (!id) return false;
-    const { data } = await backend().from('profiles').select('user_id').eq('user_id', id).maybeSingle();
-    return !data;
+    return (await getSessionState()).status === 'needs-profile';
   },
 
   async signIn(email: string, password: string): Promise<Actor> {
-    const r = await backend().auth.signIn.email({ email, password });
-    if (r.error) throw new ValidationError('That email and password do not match.');
-    const actor = await getActor();
-    if (!actor) throw new ProfileRequiredError();
+    const r = await backend().auth.signIn.email({ email: email.trim(), password });
+    if (r.error) {
+      if (r.error.code === 'EMAIL_NOT_VERIFIED') throw new EmailNotVerifiedError();
+      raiseAuthOutage(r.error);
+      throw new ValidationError('That email and password do not match.');
+    }
+    const state = await getSessionState();
+    if (state.status !== 'ready') throw new ProfileRequiredError();
     notify();
-    return actor;
+    return state.actor;
   },
 
   async signOut(): Promise<void> {
@@ -372,22 +470,24 @@ export const gen3Api: Api = {
 
   createInspection: (_actor, tenancyId, kind) => http('POST', `/tenancies/${enc(tenancyId)}/inspections`, { kind }),
 
-  // `size` is the exact byte length of every frame about to be uploaded: the server signs it as Content-Length and
-  // S3 refuses a PUT of any other length. It is optional only to match the Api interface; callers that know the
-  // encoded size should pass it. The default is the 5 MiB maximum, which a real frame will not match exactly:
-  // see docs/backend.md (open decision: presigned POST, or request URLs after encoding).
-  requestUploadUrls: async (_actor, inspectionId, count, size: number = MAX_UPLOAD_BYTES) => {
-    const urls = await http<PresignedUpload[]>('POST', '/uploads/presign', { purpose: 'FRAME', inspectionId, count, size });
-    // `headers` are part of the signature (Content-Type, Content-Length, If-None-Match): the PUT must send exactly
-    // these, which is what `putToSignedUrl` does. Without If-None-Match S3 refuses the upload.
-    return urls.map(({ key, url, expiresAt, headers }): SignedUploadUrl => ({ key, url, expiresAt, headers }));
+  // Each size is signed as that URL's Content-Length, so S3 refuses a PUT of any other length. `headers` are part
+  // of the signature (Content-Type, Content-Length, If-None-Match): the PUT must send exactly these.
+  requestUploadUrls: async (_actor, inspectionId, sizes, contentType) => {
+    const urls = await http<PresignedUpload[]>('POST', '/uploads/presign', { purpose: 'FRAME', inspectionId, sizes, contentType });
+    return urls.map(({ id, key, url, expiresAt, headers }): SignedUploadUrl => ({ id, key, url, expiresAt, headers }));
   },
 
-  // `allowPartial` is the only way to seal with fewer frames than were requested: without it, a frame that has not
-  // finished uploading is a 409 ("wait and try again, or seal with only the N that finished"), and the caller
-  // chooses by calling again with `allowPartial: true`.
-  sealInspection: (_actor, inspectionId, input: { rooms: string[]; allowPartial?: boolean }) =>
-    http('POST', `/inspections/${enc(inspectionId)}/seal`, { rooms: input.rooms, allowPartial: input.allowPartial === true }),
+  renewUploadUrls: async (_actor, inspectionId, frameIds) => {
+    const urls = await http<PresignedUpload[]>('POST', '/uploads/presign', { purpose: 'FRAME_RETRY', inspectionId, frameIds });
+    return urls.map(({ id, key, url, expiresAt, headers }): SignedUploadUrl => ({ id, key, url, expiresAt, headers }));
+  },
+
+  // `frames` is the exact set to seal; one of them not stored yet is a 409. `allowPartial` additionally lets the
+  // server drop frames that never finished uploading, and is only sent when the caller asks for it.
+  sealInspection: (_actor, inspectionId, input: SealInput & { allowPartial?: boolean }) =>
+    http('POST', `/inspections/${enc(inspectionId)}/seal`, {
+      rooms: input.rooms, frames: input.frames, allowPartial: input.allowPartial === true,
+    }),
 
   createTenancy: (_actor, input: NewTenancyInput) =>
     http('POST', '/tenancies', {

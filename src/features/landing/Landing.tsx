@@ -20,7 +20,7 @@ const TRUST = [
 ] as const;
 
 export function Landing() {
-  const { signInDemo } = useRole();
+  const { signInDemo, account } = useRole();
   const navigate = useNavigate();
   const demo = (role: Role) => {
     signInDemo(role, 'IN');
@@ -40,13 +40,21 @@ export function Landing() {
             <li>India: rupees, +91 numbers, and a price list in your own amounts.</li>
             <li>United States: dollars, +1 numbers, and your own state on every tenancy.</li>
           </ul>
-          <div className="demo-pair">
-            <DemoCard role="landlord" onPick={demo} />
-            <DemoCard role="tenant" onPick={demo} />
-          </div>
-          <p className="muted small">
-            No signup and no camera needed. Or <Link to="/sign-in">sign in</Link>. A US demo is on the sign-in page.
-          </p>
+          {account ? (
+            <div className="btn-row">
+              <Link className="btn" to="/sign-in">Sign in or create an account</Link>
+            </div>
+          ) : (
+            <>
+              <div className="demo-pair">
+                <DemoCard role="landlord" onPick={demo} />
+                <DemoCard role="tenant" onPick={demo} />
+              </div>
+              <p className="muted small">
+                No signup and no camera needed. Or <Link to="/sign-in">sign in</Link>. A US demo is on the sign-in page.
+              </p>
+            </>
+          )}
         </div>
         <div className="hero__visual" aria-hidden="true">
           <div className="phone">

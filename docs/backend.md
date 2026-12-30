@@ -43,15 +43,17 @@ Source map: `migrations/*.sql` (schema + RLS), `server/` (Hono API), `src/lib/ge
 
 ### Auth
 
-- Email + password, `minPasswordLength` 10. Email verification is **off** (open decision, section 10).
-- Role (`landlord` or `tenant`) is chosen once at sign-up, stored in `profiles`, and **cannot change**: the
+- Email + password, `minPasswordLength` 10. Email verification is **on** (preview and production): sign-up returns no
+  session until the emailed link is opened, and `signIn` throws `EmailNotVerifiedError` before that. The shared sender
+  is capped at 100 auth emails a day (section 10).
+- Role (`landlord` or `tenant`) is chosen once, when the profile is completed, stored in `profiles`, and **cannot change**: the
   column is not in the update grant and a trigger (`profiles_lock_role`) refuses it even for the owner.
 - A tenant joins a tenancy through an invite link: the landlord creates a 7-day, single-use token (only its
   SHA-256 hash is stored), the tenant signs up or in and calls `POST /api/invites/accept`.
-- The browser validates the whole sign-up (email, password, name, role, country, phone) **before** `auth.signUp`, so a bad
-  phone never leaves an account without a profile. Someone signed in with no profile row (a cut-short sign-up) is sent
-  to a "complete your profile" form: `gen3Auth.needsProfile()` and `completeProfile()`; `signIn` throws
-  `ProfileRequiredError` instead of "Sign up first".
+- Sign-up asks only for name, email and password. Role, country and phone are asked on `/complete-profile` after the
+  first sign-in (`gen3Auth.completeProfile()`); anyone signed in with no profile row is sent there
+  (`gen3Auth.getSessionState()` answers `needs-profile`, and `signIn` throws `ProfileRequiredError`). The browser
+  validates the whole form before it writes, so a bad phone never leaves a half-made profile.
 - Every free-text field rejects NUL and other control characters (newline and tab allowed) with a 400.
 - User ids are `text` in Gen 3 (not uuid), so user columns are `text` referencing `auth."user"(id)`. Entity ids are uuid.
 
@@ -84,9 +86,9 @@ are not probeable), then state (409 when the tenancy is closed or the thing is s
 | `POST /tenancies/:id/invites` | yes | no | token shown once |
 | `POST /invites/accept` | no | yes | single-use claim, released on failure |
 | `POST /tenancies/:id/inspections` | yes | no | landlord only (the mock allows the same) |
-| `POST /uploads/presign` | frames, recorder only | issue photo, own tenancy | `size` REQUIRED (whole bytes, max 5 MiB) and signed as Content-Length; key `t/<tenancy>/...`, 300 s, jpeg/png/webp, write-once. Frames: 60 per request, 120 URLs per inspection. Issue photos: 6 not yet attached per tenancy (an abandoned one stops counting when its URL has expired, 6 minutes), 30 per person per day (429); both claimed atomically in SQL (`claim_issue_photo`) |
-| `POST /inspections/:id/seal` | recorder | no | HEADs every object. Anything missing is a 409 ("N of M frames have not finished uploading") and changes nothing; `allowPartial: true` is the only way to drop them. More than 60 stored objects (possible, because 120 URLs may be issued) is a 409 unless `allowPartial: true`, which keeps the first 60 and discards the rest. At most 60 frames are sealed |
-| `GET /photos/:id` | frames; issue photos once attached | own issue photos | short-lived GET URL |
+| `POST /uploads/presign` | frames, recorder only | issue photo, own tenancy | exact byte lengths REQUIRED (whole bytes, max 5 MiB) and signed as Content-Length: frames send `sizes: number[]` (one URL per entry, same order), an issue photo sends `size`; key `t/<tenancy>/...`, 300 s, jpeg/png/webp, write-once. Frames: 60 per request, 300 URLs per inspection; `FRAME_RETRY` with `frameIds` signs registered frames again (section 4). Issue photos: 6 not yet attached per tenancy (an abandoned one stops counting when its URL has expired, 6 minutes), 30 per person per day (429); both claimed atomically in SQL (`claim_issue_photo`) |
+| `POST /inspections/:id/seal` | recorder | no | body `{ rooms, frames?: [{ id, room }], allowPartial? }` (section 4). HEADs every object considered. Anything missing is a 409 ("N of M frames have not finished uploading") and changes nothing; `allowPartial: true` is the only way to drop them. More than 60 stored objects (possible, because 300 URLs may be issued) is a 409 unless `allowPartial: true`, which keeps the first 60 and discards the rest. At most 60 frames are sealed. Repeating a committed seal with the same `frames` answers 200 (section 4) |
+| `GET /photos/:id` | frames; issue photos once attached | own issue photos | short-lived GET URL; reading a frame also starts the orphan sweep (section 4) |
 | `GET /tenancies/:id/report` | all items | confirmed items only | AI original shown only on disputed items |
 | `POST /tenancies/:id/report/issue` | yes | no | |
 | `GET /tenancies/:id/findings` | yes | no | |
@@ -130,7 +132,7 @@ The prompt carries only the tenant's text and the country: no ids, emails, phone
 Presigned PUT straight to S3 (bodies over 6 MB cannot go through `/api`). Keys are built by the server under
 `t/<tenancy>/frames/<inspection>/<id>.<ext>` or `t/<tenancy>/issues/<id>.<ext>`; the client never names a key.
 
-What is signed into every URL: the content type, the **exact Content-Length** (`size` is required and at most 5 MiB, so
+What is signed into every URL: the content type, the **exact Content-Length** (`sizes` / `size` are required, each at most 5 MiB, so
 S3 itself refuses any other length), and `If-None-Match: *` (write-once: sealed evidence cannot be overwritten). The
 client must send exactly the headers returned with the URL, and the bucket's CORS must allow them (`s3-bucket.ps1`
 does). The browser does this with `gen3Api.putToSignedUrl`; `requestUploadUrls` returns the `headers`, and
@@ -138,16 +140,39 @@ does). The browser does this with `gen3Api.putToSignedUrl`; `requestUploadUrls` 
 The S3 client uses `requestChecksumCalculation: WHEN_REQUIRED`, otherwise the SDK bakes the CRC32 of an empty body into
 the URL and S3 rejects every real upload.
 
-Sealing: every frame is HEADed. An object over its limit is deleted from the bucket and counts as missing. If any frame
-is missing the seal is a **409 and changes nothing** (rows and `requested_frames` stay, the same URLs keep working until
-they expire), so the client can simply retry. Only `allowPartial: true` drops the missing frames. At most 60 frames are
-sealed, but up to 120 URLs may be requested per inspection so a lost upload can be re-requested; a seal is therefore
+Sealing: every frame is HEADed. An object over its limit counts as missing. If any frame
+is missing the seal is a **409 and changes nothing**, in the database or the bucket (rows and `requested_frames` stay, the same URLs keep working until
+they expire), so the client can simply retry. Only `allowPartial: true` drops the missing frames; their objects (oversize ones included) are deleted after the seal has committed. At most 60 frames are
+sealed, but up to 300 URLs may be requested per inspection (a reload loses the client's ids, so re-recording spends budget); a seal is therefore
 possible for every state the server allowed (extra objects are discarded with `allowPartial`).
 
-**Open decision: the frame size is not known when the URLs are requested.** Capture asks for URLs before the frames are
-encoded, and an exact signed Content-Length needs the real size. `gen3Api.requestUploadUrls` accepts an optional `size`
-and otherwise declares 5 MiB, which a real frame will not match. Either request each URL after the frame is encoded, or
-switch frames to a presigned POST with `content-length-range`. Issue photos are fine: the browser has the Blob first.
+Frame URLs are requested after the frames are encoded: `POST /api/uploads/presign` with
+`{ purpose: 'FRAME', inspectionId, sizes: number[], contentType? }`, 1 to 60 exact byte lengths, returns one upload per
+size in the same order, and each size is stored as that frame's `max_bytes`.
+
+The frame list: `POST /api/inspections/:id/seal` takes `{ rooms: string[], frames?: [{ id, room }], allowPartial? }`.
+With `frames` (1 to 60 different ids, each `room` one of `rooms` after the same trimming, else 400) only the listed frames
+are HEADed and sealed, and each one's room is stored in `frames.room` in the same transaction as the seal. An id that is
+not a frame of this inspection is a 409 that changes nothing; a listed frame missing from S3 is a 409 unless
+`allowPartial`. Unlisted frames (a photo the landlord removed) never block the seal: their rows go with it and their
+objects are deleted after it commits. Without `frames` every uploaded frame is sealed and `room` stays null.
+
+Asking again. A seal with `frames` on an already sealed inspection answers **200** with the stored inspection when the listed
+ids are exactly its stored frames and each room matches, and 409 otherwise or without `frames`; the same applies to a
+request that loses the claim to an identical one. It reads nothing from S3 and changes nothing, so it is answered even
+after the report was issued. A client whose response was lost can so tell its own seal from another device's.
+
+Failed uploads: `{ purpose: 'FRAME_RETRY', inspectionId, frameIds }` (1 to 60 different ids) returns the same items as
+`FRAME`, in the order asked: same id and key, a new URL, type and exact length from the stored row. Same checks as `FRAME`;
+an id that is not a frame of this inspection is a 409 and nothing is signed. It spends no budget. A frame that did arrive
+answers **412** (write-once), which the client counts as uploaded.
+
+Late uploads: a URL for a frame the seal removed works until it expires, which can leave an object with no `frames` row.
+Once an inspection has been sealed for longer than the URL lifetime plus 5 minutes, the next allowed `GET /api/photos/:id`
+for one of its frames lists `t/<tenancy>/frames/<inspection>/` and deletes the objects that have no row. It runs after the
+response is decided and is never awaited. `inspections.orphans_swept_at` records it (one conditional update, so it happens
+once); a failure clears the column so a later read tries again. If the process dies mid-sweep the column stays set and
+those objects wait for the 60-day lifecycle rule. An inspection whose frames nobody reads is never swept.
 
 ## 5. Live updates: polling
 
@@ -202,6 +227,15 @@ before anything is inserted; user claim is taken back if the global cap is hit);
 report is issued (only the tenant's dispute columns may still change); `update_finding_if_open` (check and update in one
 statement, tenancy locked FOR SHARE); explicit `service_role` grants on every table and function `/api` uses.
 
+`20261229100400_orphan_sweep.sql` adds `inspections.orphans_swept_at` and lets that one column, and no other, change on a
+sealed inspection; `bash tests/unit/backend/orphan-sweep.db.sh <postgres-image>` proves it the same way. It is not yet
+applied to the local stack. `20261229100500_frame_room.sql` adds `frames.room` and replaces `seal_inspection` with a
+five-argument version (`p_frame_rooms` defaults to null) that writes the rooms before it sets `captured_at`. It also
+fixes `frames_locked_after_seal`, which read `auth."user"` on every delete although `service_role` has no right to, so a
+seal that removed any frame failed on the platform;
+`bash tests/unit/backend/frame-room.db.sh <postgres-image>` proves it. Apply it before running a server that has this
+change: that server passes `p_frame_rooms`, which the old function does not accept. `20261229100600_url_budget.sql` raises the `requested_frames` check from 120 to 300.
+
 ## 8. Local stack (free, no AWS account)
 
 ```
@@ -220,6 +254,10 @@ aws amplifygen3 local db lint --level performance
   `AMPLIFY_BACKEND_PUBLISHABLE_KEY=hpk_v1.local` in `.env.local`, then `npm run dev:api` (port 8787).
 - RLS smoke test: set `DEMO_PASSWORD`, `AMPLIFY_BACKEND_URL`, `AMPLIFY_BACKEND_PUBLISHABLE_KEY`, then
   `npm run rls:smoke`. It refuses anything that is not localhost.
+- Sealing smoke test: after seeding, set `DEMO_PASSWORD` and run `npm run api:smoke` (`AMPLIFY_BACKEND_URL` defaults to
+  `http://localhost:3001`). It calls `register_frames` and `seal_inspection` through the Data API as `service_role`, as
+  `/api` does, and checks that signed-in users cannot. It creates its own tenancies, deletes them afterwards, takes a few
+  seconds and refuses anything that is not localhost. It does not touch S3 or `/api`.
 - Unit tests: `npm run test:backend`. Server typecheck: `npx tsc -p tsconfig.server.json --noEmit`.
 - Demo accounts use `@demo.baseline.example` addresses; the password comes from `DEMO_PASSWORD` or is printed once.
 
@@ -242,11 +280,11 @@ Done by whoever owns `src/lib/api.ts` and `vite.config.ts`; the backend work doe
 
 - **User ids are text, not uuid**: Gen 3 auth ids are text. Entity ids are uuid.
 - **No realtime** in Gen 3: polling every 5 s replaces subscriptions.
-- **Frame size at presign time** (section 4): exact Content-Length needs the encoded size; decide between requesting URLs after encoding and a presigned POST.
+- **Frame size at presign time** (section 4): decided, URLs are requested after encoding with the exact sizes.
 - **`createInspection`'s doc comment says "landlord or tenant"**; the mock and this server allow the landlord only.
 - **`vite.config.ts` needs a `define` and an `/api` proxy** (section 9); not editable from the backend task.
-- **Email verification is off**: the shared sender is capped at 100 emails a day. Turn on `requireEmailVerification`
-  before real users, with a custom sender.
+- **Email verification is on**, on the shared sender: 100 auth emails per account, Region and UTC day, past which none
+  go out (no sign-up can be verified until the next day). Use a custom sender before real users.
 - **60-day photo lifecycle**: confirm it is long enough for deposit disputes (evidence may be needed later).
 - **Findings producer** (the job that compares move-in and move-out frames and writes findings) is not part of this
   work. Findings come from the seed or the landlord's tools today.

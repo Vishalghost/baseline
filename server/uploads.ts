@@ -12,6 +12,11 @@ export const UPLOAD_RULES = {
   maxBytes: 5 * 1024 * 1024,
   /** Presigned URLs live for five minutes. */
   expirySeconds: 300,
+  /**
+   * A sealed inspection's prefix is swept for late uploads this long after the last frame URL has expired: S3
+   * checks expiry when a PUT starts, so an upload that began just in time can still finish afterwards.
+   */
+  orphanSweepMarginSeconds: 300,
   /** A photo URL handed to a client lives as long. */
   readExpirySeconds: 300,
   /** A sealed inspection holds at most this many frames. */
@@ -19,7 +24,7 @@ export const UPLOAD_RULES = {
   /** An unattached issue photo stops counting toward the cap this long after its URL was issued (URL lifetime + margin). */
   unattachedCountSeconds: 300 + 60,
   /** Upload URLs handed out per inspection, retries included. Larger than the sealed maximum so a lost upload can be re-requested. */
-  maxPresignedFramesPerInspection: 120,
+  maxPresignedFramesPerInspection: 300,
   /** Issue photos a tenant may have presigned but not yet attached to a report, per tenancy. */
   maxUnattachedIssuePhotos: 6,
   /** Issue-photo URLs one person may be given per day. */
@@ -44,10 +49,16 @@ function ext(contentType: AllowedContentType): string {
   return EXTENSION[contentType];
 }
 
+/** t/<tenancy>/frames/<inspection>/ : every frame object of one inspection and nothing else (note the final slash). */
+export function framePrefix(tenancyId: string, inspectionId: string): string {
+  assertUuids(tenancyId, inspectionId);
+  return `t/${tenancyId}/frames/${inspectionId}/`;
+}
+
 /** t/<tenancy>/frames/<inspection>/<frame id>.<ext> */
 export function frameKey(tenancyId: string, inspectionId: string, frameId: string, contentType: AllowedContentType): string {
-  assertUuids(tenancyId, inspectionId, frameId);
-  return `t/${tenancyId}/frames/${inspectionId}/${frameId}.${ext(contentType)}`;
+  assertUuids(frameId);
+  return `${framePrefix(tenancyId, inspectionId)}${frameId}.${ext(contentType)}`;
 }
 
 /** t/<tenancy>/issues/<photo id>.<ext> */

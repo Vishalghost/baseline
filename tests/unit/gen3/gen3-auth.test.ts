@@ -54,7 +54,7 @@ describe('gen3Auth sign-up validation (BE-07)', () => {
 
   it('creates the account and then the profile for good input', async () => {
     const { gen3Auth } = await load();
-    await expect(gen3Auth.signUp(good)).resolves.toEqual({ userId: 'u1', role: 'landlord' });
+    await expect(gen3Auth.signUp(good)).resolves.toEqual({ status: 'signed-in', actor: { userId: 'u1', role: 'landlord' } });
     expect(signUpEmail).toHaveBeenCalledTimes(1);
     expect(insert).toHaveBeenCalledWith({ user_id: 'u1', role: 'landlord', display_name: 'Ananya', country: 'IN', phone: '+919845012345' });
   });
