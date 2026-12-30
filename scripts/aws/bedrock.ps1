@@ -79,7 +79,7 @@ Write-Plan -Title "Bedrock integration in account $account ($Region), connected 
              'No charge for the integration itself')
 
 if ($Apply) {
-    if (-not (Confirm-Yes "Pin $ProfileArn to '$Environment' in account $account?")) { return }
+    if (-not (Confirm-Yes "Pin $ProfileArn to '$Environment' in account ${account}?")) { return }
     if ($Environment -eq 'production' -and -not (Confirm-Yes 'This is PRODUCTION. Are you sure?')) { return }
 } else {
     Write-Host 'Dry run: nothing will be changed. Add -Apply to run it.' -ForegroundColor Yellow

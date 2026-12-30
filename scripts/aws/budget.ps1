@@ -50,7 +50,7 @@ Write-Plan -Title "Budget for account $account" `
              'It does not stop spending. It only emails you.')
 
 if ($Apply) {
-    if (-not (Confirm-Yes "Create budget '$budgetName' in account $account?")) { return }
+    if (-not (Confirm-Yes "Create budget '$budgetName' in account ${account}?")) { return }
 } else {
     Write-Host 'Dry run: nothing will be created. Add -Apply to create it.' -ForegroundColor Yellow
 }

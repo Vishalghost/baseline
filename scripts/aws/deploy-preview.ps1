@@ -53,7 +53,7 @@ Write-Plan -Title "Deploy '$app' to PREVIEW in account $account ($Region)" `
              'S3 and Bedrock are billed separately when connected')
 
 if ($Apply) {
-    if (-not (Confirm-Yes "Build and deploy '$app' to PREVIEW in account $account?")) { return }
+    if (-not (Confirm-Yes "Build and deploy '$app' to PREVIEW in account ${account}?")) { return }
     Push-Location (Get-RepoRoot)
     try {
         Write-Host '> npm run build' -ForegroundColor Green
